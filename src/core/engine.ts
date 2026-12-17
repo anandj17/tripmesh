@@ -22,7 +22,32 @@ import type {
 } from './types';
 
 export const CHUNK_SIZE = 256 * 1024;
-const MAX_FILE_SIZE = 200 * 1024 * 1024;
+/** Full files stream to and from storage, so they can be big (original-quality videos). */
+const MAX_FILE_SIZE = 2 * 1024 * 1024 * 1024;
+/** Previews are kept in memory while they arrive. */
+const MAX_THUMB_SIZE = 8 * 1024 * 1024;
+/** A download is written to storage every this many bytes. */
+const FLUSH_BYTES = 2 * 1024 * 1024;
+/** Sending reads this much from storage at a time. */
+const READ_BLOCK = 4 * CHUNK_SIZE;
+
+/** A file arriving from a peer. Full files go to a part file on storage as they come. */
+interface Incoming {
+  albumId: string;
+  kind: FileKind;
+  id: string;
+  seq: number;
+  /** Bytes received so far. */
+  size: number;
+  /** Received but not yet written (full) or the whole file so far (thumb). */
+  chunks: Uint8Array[];
+  buffered: number;
+  /** Bytes handed to storage. */
+  flushed: number;
+  /** Storage writes, in order. */
+  chain: Promise<void>;
+  failed: boolean;
+}
 
 export interface EngineOptions {
   identity: Identity;
@@ -47,7 +72,10 @@ export interface AlbumStatus {
 }
 
 export interface NewPhoto {
-  full: Uint8Array;
+  /** The full file's bytes, or */
+  full?: Uint8Array;
+  /** a file already on this phone, with its sha256 (hex) and size, moved into the trip by the store. */
+  fullFile?: { uri: string; id: string; size: number };
   thumb: Uint8Array;
   width: number;
   height: number;
@@ -95,7 +123,7 @@ interface SessionData {
   peerHaveFull: Set<string>;
   /** In-flight keys this session was asked for. */
   outstanding: Set<string>;
-  incoming: Map<string, { seq: number; chunks: Uint8Array[]; size: number }>;
+  incoming: Map<string, Incoming>;
   serveQueue: { kind: FileKind; id: string }[];
   serving: boolean;
   /** Set for connectToAddress() dials: where we dialed, and who's waiting for the result. */
@@ -560,7 +588,9 @@ export class SyncEngine {
   /** Returns the photo id, or null if the photo was already deleted from this album. */
   async addPhoto(albumId: string, photo: NewPhoto): Promise<string | null> {
     const rt = this.requireAlbum(albumId);
-    const id = sha256Hex(photo.full);
+    if (!photo.full && !photo.fullFile) throw new Error('addPhoto needs full or fullFile');
+    const id = photo.fullFile ? photo.fullFile.id.toLowerCase() : sha256Hex(photo.full!);
+    if (!/^[0-9a-f]{64}$/.test(id)) throw new Error('bad photo id');
     const existing = rt.state.records[id];
     if (existing?.deleted) return null;
     if (rt.hidden.has(id) || rt.skipFull.has(id)) {
@@ -569,7 +599,12 @@ export class SyncEngine {
       this.syncLocalPrefs(rt);
     }
     if (!rt.haveFull.has(id)) {
-      await this.store.writeFile(albumId, 'full', id, photo.full);
+      if (photo.fullFile) {
+        if (!this.store.importFile) throw new Error('This store cannot import files');
+        await this.store.importFile(albumId, 'full', id, photo.fullFile.uri);
+      } else {
+        await this.store.writeFile(albumId, 'full', id, photo.full!);
+      }
       rt.haveFull.add(id);
     }
     if (!rt.haveThumbs.has(id)) {
@@ -583,7 +618,7 @@ export class SyncEngine {
         authorName: this.identity.name,
         createdAt: photo.createdAt ?? Date.now(),
         kind: 'photo',
-        size: photo.full.length,
+        size: photo.fullFile ? photo.fullFile.size : photo.full!.length,
         width: photo.width,
         height: photo.height,
         ...(photo.media === 'video' ? { media: 'video' as const, duration: photo.duration } : {}),
@@ -1087,54 +1122,85 @@ export class SyncEngine {
     if (owner) {
       const d = this.sessionData.get(owner);
       d?.outstanding.delete(k);
+      const inc = d?.incoming.get(k);
       d?.incoming.delete(k);
+      if (inc?.kind === 'full' && inc.flushed > 0) this.dropPart(inc);
     }
   }
 
+  /** Deletes a half-downloaded file once its pending writes are done. */
+  private dropPart(inc: Incoming): void {
+    inc.chain = inc.chain.then(() => this.store.discardPart(inc.albumId, inc.kind, inc.id)).catch(() => {});
+  }
+
   private async onFile(s: Session, h: Message['header'], chunk: Uint8Array): Promise<void> {
-    const kind = h.kind === 'full' ? 'full' : 'thumb';
+    const kind: FileKind = h.kind === 'full' ? 'full' : 'thumb';
     const id = String(h.id);
     const albumId = s.album!.albumId;
     const k = fileKey(albumId, kind, id);
     const d = this.sessionData.get(s);
     if (!d || this.inflight.get(k) !== s) return; // not requested from this peer
 
-    const inc = d.incoming.get(k) ?? { seq: 0, chunks: [], size: 0 };
-    if (h.seq !== inc.seq || inc.size + chunk.length > MAX_FILE_SIZE) {
+    // Everything up to the first await runs in message order.
+    const inc: Incoming =
+      d.incoming.get(k) ?? { albumId, kind, id, seq: 0, size: 0, chunks: [], buffered: 0, flushed: 0, chain: Promise.resolve(), failed: false };
+    const max = kind === 'full' ? MAX_FILE_SIZE : MAX_THUMB_SIZE;
+    if (h.seq !== inc.seq || inc.size + chunk.length > max) {
       this.log(`bad transfer of ${kind} ${id.slice(0, 8)}, dropping`);
+      d.incoming.set(k, inc);
       this.release(k);
       this.peerHas(d, kind).delete(id);
       return this.pullAlbum(albumId);
     }
     inc.chunks.push(chunk.slice());
+    inc.buffered += chunk.length;
     inc.size += chunk.length;
     const rtIn = this.albums.get(albumId);
     if (rtIn) rtIn.bytesIn += chunk.length;
     inc.seq++;
     d.incoming.set(k, inc);
+    if (kind === 'full' && (inc.buffered >= FLUSH_BYTES || h.last)) {
+      const data = concat(...inc.chunks);
+      const at = inc.flushed;
+      inc.chunks = [];
+      inc.buffered = 0;
+      inc.flushed += data.length;
+      inc.chain = inc.chain
+        .then(() => this.store.appendPart(albumId, kind, id, data, at))
+        .catch((e) => {
+          inc.failed = true;
+          this.log(`writing ${id.slice(0, 8)} failed: ${e}`);
+        });
+    }
     if (!h.last) return;
     d.incoming.delete(k);
 
-    const data = concat(...inc.chunks);
     const rt = this.albums.get(albumId);
     const rec = rt?.state.records[id];
-    if (!rt || !rec || rec.deleted) {
+    if (kind === 'full') {
+      await inc.chain;
+      const ok = !inc.failed && !!rt && !!rec && !rec.deleted;
+      const hash = ok ? await this.store.hashPart(albumId, kind, id).catch(() => '') : '';
+      if (!ok || hash !== id) {
+        if (ok) this.log(`hash mismatch for ${id.slice(0, 8)} from ${s.label}`);
+        await this.store.discardPart(albumId, kind, id).catch(() => {});
+        this.release(k);
+        if (!ok && (!rt || !rec || rec.deleted)) return;
+        this.peerHas(d, kind).delete(id);
+        return this.pullAlbum(albumId);
+      }
+    } else if (!rt || !rec || rec.deleted) {
       this.release(k);
       return;
     }
-    if (kind === 'full' && sha256Hex(data) !== id) {
-      this.log(`hash mismatch for ${id.slice(0, 8)} from ${s.label}`);
-      this.release(k);
-      this.peerHas(d, kind).delete(id);
-      return this.pullAlbum(albumId);
-    }
     try {
-      await this.store.writeFile(albumId, kind, id, data);
-      (kind === 'thumb' ? rt.haveThumbs : rt.haveFull).add(id);
-      if (kind === 'full') rt.forceFull.delete(id);
+      if (kind === 'full') await this.store.commitPart(albumId, kind, id);
+      else await this.store.writeFile(albumId, kind, id, concat(...inc.chunks));
+      (kind === 'thumb' ? rt!.haveThumbs : rt!.haveFull).add(id);
+      if (kind === 'full') rt!.forceFull.delete(id);
       // The user may have removed or hidden this photo while it was downloading.
-      if (rt.hidden.has(id) || (kind === 'full' && rt.skipFull.has(id))) {
-        (kind === 'thumb' ? rt.haveThumbs : rt.haveFull).delete(id);
+      if (rt!.hidden.has(id) || (kind === 'full' && rt!.skipFull.has(id))) {
+        (kind === 'thumb' ? rt!.haveThumbs : rt!.haveFull).delete(id);
         await this.store.deleteFile(albumId, kind, id).catch(() => {});
       }
     } catch (e) {
@@ -1142,7 +1208,7 @@ export class SyncEngine {
     }
     this.release(k);
     // A deletion may have arrived while writing.
-    if (rt.state.records[id]?.deleted) await this.removeLocalFiles(rt, id);
+    if (rt!.state.records[id]?.deleted) await this.removeLocalFiles(rt!, id);
     this.scheduleManifest(albumId);
     this.emit(albumId);
     this.pullAlbum(albumId);
@@ -1181,19 +1247,30 @@ export class SyncEngine {
         const rt = this.albums.get(albumId);
         const rec = rt?.state.records[id];
         const have = rt && (kind === 'thumb' ? rt.haveThumbs : rt.haveFull).has(id);
-        const data = rec && !rec.deleted && have ? await this.store.readFile(albumId, kind, id).catch(() => null) : null;
-        if (!data) {
+        const size = rec && !rec.deleted && have ? await this.store.fileSize(albumId, kind, id).catch(() => null) : null;
+        if (!size) {
           await s.send({ t: 'nofile', kind, id });
           continue;
         }
+        // Read a block at a time from storage and send it in chunks; never the whole file in memory.
         let seq = 0;
         let off = 0;
-        do {
-          const end = Math.min(off + CHUNK_SIZE, data.length);
-          await s.send({ t: 'file', kind, id, seq, last: end >= data.length }, data.subarray(off, end));
-          seq++;
-          off = end;
-        } while (off < data.length && s.state === 'ready');
+        let gone = false;
+        while (off < size && s.state === 'ready') {
+          const block = await this.store.readChunk(albumId, kind, id, off, Math.min(READ_BLOCK, size - off)).catch(() => null);
+          if (!block || block.length === 0) {
+            gone = true; // removed or deleted mid-send
+            break;
+          }
+          for (let i = 0; i < block.length && s.state === 'ready'; i += CHUNK_SIZE) {
+            const part = block.subarray(i, Math.min(i + CHUNK_SIZE, block.length));
+            const last = off + i + part.length >= size;
+            await s.send({ t: 'file', kind, id, seq, last }, part);
+            seq++;
+          }
+          off += block.length;
+        }
+        if (gone && s.state === 'ready') await s.send({ t: 'nofile', kind, id });
       }
     } finally {
       d.serving = false;

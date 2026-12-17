@@ -17,7 +17,11 @@ interface Prefs {
   hotspot?: { ssid: string; passphrase: string };
   /** The last offline network this phone joined that keeps its name (encoded, no trip key). */
   lastNet?: string;
+  /** Videos this phone adds: shrunk to 720p (default) or sent as they are. */
+  videoQuality?: VideoQuality;
 }
+
+export type VideoQuality = 'compressed' | 'original';
 
 export interface SyncSettings {
   bgSync: boolean;
@@ -79,6 +83,14 @@ export function hotspotCredentials(): { ssid: string; passphrase: string } {
   const hotspot = { ssid: `TripMesh-${randomId(2).toUpperCase()}`, passphrase: randomId(8) };
   save({ ...p, hotspot });
   return hotspot;
+}
+
+export function getVideoQuality(): VideoQuality {
+  return load().videoQuality === 'original' ? 'original' : 'compressed';
+}
+
+export function setVideoQuality(q: VideoQuality): void {
+  save({ ...load(), videoQuality: q });
 }
 
 export function getLastNet(): string | undefined {

@@ -126,6 +126,21 @@ export interface Store {
   readFile(albumId: string, kind: FileKind, id: string): Promise<Uint8Array | null>;
   writeFile(albumId: string, kind: FileKind, id: string, data: Uint8Array): Promise<void>;
   deleteFile(albumId: string, kind: FileKind, id: string): Promise<void>;
+  // Streaming, so big files (original-quality videos) never sit in memory whole.
+  /** Size in bytes of a stored file, or null if it isn't here. */
+  fileSize(albumId: string, kind: FileKind, id: string): Promise<number | null>;
+  /** Up to `length` bytes from `offset` (fewer at the end), or null if the file isn't here. */
+  readChunk(albumId: string, kind: FileKind, id: string, offset: number, length: number): Promise<Uint8Array | null>;
+  /** Writes part of a download at `offset`; offset 0 starts the part over. */
+  appendPart(albumId: string, kind: FileKind, id: string, data: Uint8Array, offset: number): Promise<void>;
+  /** sha256 (hex) of the part downloaded so far. */
+  hashPart(albumId: string, kind: FileKind, id: string): Promise<string>;
+  /** Turns a finished part into the stored file. */
+  commitPart(albumId: string, kind: FileKind, id: string): Promise<void>;
+  /** Throws away a part (download dropped or bad). */
+  discardPart(albumId: string, kind: FileKind, id: string): Promise<void>;
+  /** Stores a file already on this phone (moved or copied in) under this id. The app's store has it; tests may not. */
+  importFile?(albumId: string, kind: FileKind, id: string, uri: string): Promise<void>;
   /** Bytes used by the album's files on this phone. */
   usage(albumId: string): Promise<{ thumbBytes: number; fullBytes: number }>;
   /** Removes everything stored for the album. */

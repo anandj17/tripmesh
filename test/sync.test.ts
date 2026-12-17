@@ -344,3 +344,24 @@ test('videos sync like photos and keep their media type and length', async () =>
     await stopAll(A, B);
   }
 });
+
+test('big files stream to storage in parts and arrive intact', async () => {
+  const net = new FakeNetwork();
+  const A = await makeDevice(net, 'Alice');
+  const B = await makeDevice(net, 'Bob');
+  try {
+    const album = await A.engine.createAlbum('Trip');
+    await B.engine.joinAlbum(await inviteFor(A, album));
+    // Several 2 MB writes and a short last one; not a multiple of the 256 KB chunk.
+    const clip = fakePhoto(5_500_123);
+    const id = (await A.engine.addPhoto(album, { ...clip, media: 'video', duration: 90 }))!;
+    await A.engine.start();
+    await B.engine.start();
+    await waitFor(() => hasAll(B, album, [id]), 'B has the big file');
+    assert.ok(equalBytes(B.store.file(album, 'full', id)!, clip.full), 'bytes match');
+    assert.equal(B.store.parts.size, 0, 'no part files left behind');
+    assert.equal(B.engine.getAlbum(album)!.records[id].size, 5_500_123);
+  } finally {
+    await stopAll(A, B);
+  }
+});

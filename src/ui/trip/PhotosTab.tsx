@@ -36,7 +36,7 @@ export function PhotosTab({ engine, store, tripId, nav }: TabProps) {
       if (r.skipped.length) {
         Alert.alert(
           r.skipped.length === 1 ? 'A video was left out' : `${r.skipped.length} videos were left out`,
-          `${r.skipped.map((x) => `• ${x[0].toUpperCase()}${x.slice(1)}`).join('\n')}\n\nVideos can be up to 5 minutes. Trim longer ones in your gallery, then add them again.`,
+          `${r.skipped.map((x) => `• ${x[0].toUpperCase()}${x.slice(1)}`).join('\n')}\n\nVideos can be up to 2 GB each. Trim longer ones in your gallery, then add them again.`,
         );
       }
     } catch (e) {

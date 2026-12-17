@@ -10,6 +10,7 @@ import {
   Discovery,
   FileKind,
   PeerInfo,
+  sha256Hex,
   Socket,
   Store,
   SyncEngine,
@@ -40,6 +41,36 @@ export class MemoryStore implements Store {
   }
   async deleteFile(albumId: string, kind: FileKind, id: string): Promise<void> {
     this.files.delete(`${albumId}/${kind}/${id}`);
+  }
+  parts = new Map<string, Uint8Array>();
+  async fileSize(albumId: string, kind: FileKind, id: string): Promise<number | null> {
+    return this.files.get(`${albumId}/${kind}/${id}`)?.length ?? null;
+  }
+  async readChunk(albumId: string, kind: FileKind, id: string, offset: number, length: number): Promise<Uint8Array | null> {
+    const f = this.files.get(`${albumId}/${kind}/${id}`);
+    return f ? f.slice(offset, offset + length) : null;
+  }
+  async appendPart(albumId: string, kind: FileKind, id: string, data: Uint8Array, offset: number): Promise<void> {
+    const k = `${albumId}/${kind}/${id}`;
+    const cur = offset === 0 ? new Uint8Array(0) : (this.parts.get(k) ?? new Uint8Array(0));
+    if (cur.length !== offset) throw new Error(`part ${id.slice(0, 8)} has ${cur.length} bytes, asked to write at ${offset}`);
+    const next = new Uint8Array(offset + data.length);
+    next.set(cur);
+    next.set(data, offset);
+    this.parts.set(k, next);
+  }
+  async hashPart(albumId: string, kind: FileKind, id: string): Promise<string> {
+    return sha256Hex(this.parts.get(`${albumId}/${kind}/${id}`) ?? new Uint8Array(0));
+  }
+  async commitPart(albumId: string, kind: FileKind, id: string): Promise<void> {
+    const k = `${albumId}/${kind}/${id}`;
+    const p = this.parts.get(k);
+    if (!p) throw new Error('no part');
+    this.files.set(k, p);
+    this.parts.delete(k);
+  }
+  async discardPart(albumId: string, kind: FileKind, id: string): Promise<void> {
+    this.parts.delete(`${albumId}/${kind}/${id}`);
   }
   async usage(albumId: string): Promise<{ thumbBytes: number; fullBytes: number }> {
     let thumbBytes = 0;

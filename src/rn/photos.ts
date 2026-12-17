@@ -6,14 +6,17 @@ import * as VideoThumbnails from 'expo-video-thumbnails';
 import { Platform } from 'react-native';
 import { VideoCompressor } from '../../modules/tripmesh-native';
 import type { SyncEngine } from '../core';
+import { getVideoQuality } from './prefs';
 
 const THUMB_SIZE = 400;
-/** Videos are shrunk before sharing: 720p H.264 (iOS via the picker's export preset, Android natively). */
+/**
+ * Videos are shrunk before sharing unless Settings › Videos says Original quality: 720p H.264
+ * (iOS via the picker's export preset, Android natively). Files stream to and from storage, so
+ * the only limit is the 2 GB per file the sync engine accepts.
+ */
 const VIDEO_SHORT_SIDE = 720;
 const VIDEO_BITRATE = 2_500_000;
-export const MAX_VIDEO_SECONDS = 5 * 60;
-/** Each file passes through memory whole (hashing, sending), so keep clips well under the 200 MB transfer cap. */
-const MAX_VIDEO_BYTES = 120 * 1024 * 1024;
+export const MAX_VIDEO_BYTES = 2 * 1024 * 1024 * 1024;
 
 export interface AddResult {
   photos: number;
@@ -27,6 +30,7 @@ export type AddProgress = (done: number, total: number, note?: string) => void;
 
 /** Opens the gallery (multi-select) and adds the picked photos and videos. */
 export async function pickAndAddPhotos(engine: SyncEngine, albumId: string, onProgress?: AddProgress): Promise<AddResult> {
+  const original = getVideoQuality() === 'original';
   const res = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ['images', 'videos'],
     allowsMultipleSelection: true,
@@ -34,8 +38,8 @@ export async function pickAndAddPhotos(engine: SyncEngine, albumId: string, onPr
     exif: false,
     // iOS: hand us JPEG instead of HEIC so every phone can display the files.
     preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
-    // iOS: the picker transcodes videos to 720p H.264 MP4 (Android compresses below).
-    videoExportPreset: ImagePicker.VideoExportPreset.H264_1280x720,
+    // iOS: the picker transcodes videos to 720p H.264 MP4 (Android compresses below), or hands over the original.
+    videoExportPreset: original ? ImagePicker.VideoExportPreset.Passthrough : ImagePicker.VideoExportPreset.H264_1280x720,
   });
   const out: AddResult = { photos: 0, videos: 0, skipped: [] };
   if (res.canceled) return out;
@@ -46,7 +50,7 @@ export async function pickAndAddPhotos(engine: SyncEngine, albumId: string, onPr
     onProgress?.(i, total, isVideo ? 'Preparing video' : undefined);
     try {
       if (isVideo) {
-        const why = await addVideo(engine, albumId, a, (note) => onProgress?.(i, total, note));
+        const why = await addVideo(engine, albumId, a, original, (note) => onProgress?.(i, total, note));
         if (why === true) out.videos++;
         else if (why) out.skipped.push(why);
       } else if (await addImage(engine, albumId, a)) out.photos++;
@@ -94,24 +98,20 @@ async function addImage(engine: SyncEngine, albumId: string, a: ImagePicker.Imag
 
 const fmtDuration = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
-/** Compresses (Android), makes a preview frame and adds the video. true when added, or why it was left out. */
+/** Compresses (Android, unless original), makes a preview frame and adds the video. true when added, or why it was left out. */
 async function addVideo(
   engine: SyncEngine,
   albumId: string,
   a: ImagePicker.ImagePickerAsset,
+  original: boolean,
   note: (text: string) => void,
 ): Promise<true | string | null> {
   // The picker reports milliseconds.
-  const seconds = (a.duration ?? 0) / 1000;
-  if (seconds > MAX_VIDEO_SECONDS) {
-    return `a ${fmtDuration(seconds)} video is longer than ${MAX_VIDEO_SECONDS / 60} minutes`;
-  }
+  let duration = (a.duration ?? 0) / 1000;
   let uri = a.uri;
   let width = a.width;
   let height = a.height;
-  let duration = seconds;
-  let temp: string | null = null;
-  if (Platform.OS === 'android' && VideoCompressor) {
+  if (!original && Platform.OS === 'android' && VideoCompressor) {
     note('Compressing video');
     const sub = VideoCompressor.addListener('onProgress', (e) => {
       if (e.uri === a.uri) note(`Compressing video · ${Math.round(e.progress * 100)}%`);
@@ -119,7 +119,6 @@ async function addVideo(
     try {
       const c = await VideoCompressor.compress(a.uri, VIDEO_SHORT_SIDE, VIDEO_BITRATE);
       uri = c.uri;
-      if (c.compressed) temp = c.uri;
       width = c.width || width;
       height = c.height || height;
       duration = c.duration || duration;
@@ -127,28 +126,31 @@ async function addVideo(
       sub.remove();
     }
   }
+  const file = new File(uri);
   try {
-    const file = new File(uri);
-    if ((file.size ?? 0) > MAX_VIDEO_BYTES) {
-      return `a ${fmtDuration(duration)} video is too big to share (over ${MAX_VIDEO_BYTES / 1024 / 1024} MB)`;
+    const size = file.size ?? 0;
+    if (size > MAX_VIDEO_BYTES) {
+      return `a ${fmtDuration(duration)} video is too big to share (over 2 GB)`;
     }
     note('Making a preview');
     const frame = await VideoThumbnails.getThumbnailAsync(uri, { time: Math.min(1000, (duration * 1000) / 2), quality: 0.8 });
     const thumb = await makeThumb(frame.uri, frame.width, frame.height);
     deleteQuietly(frame.uri);
     note('Adding video');
-    const full = await file.bytes();
-    const id = await engine.addPhoto(albumId, {
-      full,
+    // Fingerprinted natively, straight from storage, then moved into the trip: never loaded into memory.
+    const id = (await file.digest('SHA-256')).toLowerCase();
+    const added = await engine.addPhoto(albumId, {
+      fullFile: { uri, id, size },
       thumb: thumb.bytes,
       width: width || frame.width,
       height: height || frame.height,
       media: 'video',
       duration: Math.round(duration * 10) / 10,
     });
-    return id !== null ? true : null;
+    return added !== null ? true : null;
   } finally {
-    if (temp) deleteQuietly(temp);
+    // The picker's (or compressor's) copy; gone already if it was moved into the trip.
+    deleteQuietly(uri);
   }
 }
 
