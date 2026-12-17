@@ -544,6 +544,8 @@ export function Segmented<T extends string>(props: { options: { value: T; label:
     Animated.spring(x, { toValue: index, friction: 9, tension: 90, useNativeDriver: true }).start();
   }, [index, x]);
   const segW = width > 0 ? (width - 6) / props.options.length : 0;
+  // Narrow tabs (three or more on a phone) drop their icons so labels and badges fit.
+  const compact = segW > 0 && segW < 132 && props.options.some((o) => o.badge || o.label.length > 8);
   return (
     <View onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)} style={{ flexDirection: 'row', backgroundColor: colors.surface, borderRadius: radius.md, padding: 3 }}>
       {segW > 0 ? (
@@ -571,13 +573,15 @@ export function Segmented<T extends string>(props: { options: { value: T; label:
             onPress={() => props.onChange(o.value)}
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
-            style={{ flex: 1, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', paddingVertical: 9 }}
+            style={{ flex: 1, minWidth: 0, flexDirection: 'row', gap: compact ? 4 : 6, alignItems: 'center', justifyContent: 'center', paddingVertical: 9, paddingHorizontal: 4 }}
           >
-            {o.icon ? <Ionicons name={o.icon} size={16} color={on ? colors.primary : colors.muted} /> : null}
-            <Text style={{ fontSize: 14, fontWeight: '700', color: on ? colors.text : colors.muted }}>{o.label}</Text>
+            {o.icon && !compact ? <Ionicons name={o.icon} size={16} color={on ? colors.primary : colors.muted} /> : null}
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ flexShrink: 1, fontSize: 14, fontWeight: '700', color: on ? colors.text : colors.muted }}>
+              {o.label}
+            </Text>
             {o.badge ? (
-              <View style={{ backgroundColor: colors.accentSoft, borderRadius: radius.pill, paddingHorizontal: 6, paddingVertical: 1 }}>
-                <Text style={{ fontSize: 10, fontWeight: '800', color: colors.accent, letterSpacing: 0.3 }}>{o.badge}</Text>
+              <View style={{ backgroundColor: colors.accentSoft, borderRadius: radius.pill, paddingHorizontal: compact ? 4 : 6, paddingVertical: 1, flexShrink: 0 }}>
+                <Text style={{ fontSize: compact ? 9 : 10, fontWeight: '800', color: colors.accent, letterSpacing: 0.3 }}>{o.badge}</Text>
               </View>
             ) : null}
           </Pressable>

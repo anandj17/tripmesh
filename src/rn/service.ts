@@ -8,6 +8,7 @@ import {
   Discovery,
   Identity,
   MuxTransport,
+  startGameHost,
   SyncEngine,
   Transport,
 } from '../core';
@@ -59,6 +60,8 @@ export async function startServices(identity: Identity): Promise<Services> {
     oneActiveTrip: true,
   });
   await engine.init();
+  // Runs the rules of group games this phone hosts.
+  startGameHost(engine);
   const background = new BackgroundSync(engine);
   const nearby = new NearbyBeacons(engine);
   // Restart discovery after network switches, and when Bluetooth hears someone we can't see.

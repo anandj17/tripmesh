@@ -5,6 +5,7 @@ import type { IconName } from '../components';
 import type { Nav } from '../nav';
 import { ExpensesComingSoon } from './ExpensesComingSoon';
 import { PhotosTab } from './PhotosTab';
+import { GamesTab } from '../games/GamesTab';
 
 export interface TabProps {
   engine: SyncEngine;
@@ -35,4 +36,5 @@ export const TRIP_FEATURES: TripFeature[] = [
   { key: 'photos', title: 'Photos', icon: 'images-outline', Component: PhotosTab },
   // Coming soon: swap ExpensesComingSoon for ExpensesTab (and drop the badge) to launch.
   { key: 'expenses', title: 'Expenses', icon: 'wallet-outline', badge: 'SOON', Component: ExpensesComingSoon },
+  { key: 'games', title: 'Games', icon: 'game-controller-outline', Component: GamesTab },
 ];

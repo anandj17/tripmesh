@@ -13,3 +13,4 @@ export type { PeerLink } from './mux';
 export { CompositeDiscovery, CompositeTransport } from './composite';
 export * from './expenses';
 export * from './beacon';
+export * from './games';

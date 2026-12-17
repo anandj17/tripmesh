@@ -3,6 +3,7 @@ import { albumTag, randomBytes, randomId, sha256Hex } from './crypto';
 import type { Message } from './framing';
 import type { Invite } from './invite';
 import { mergeMembers, mergeRecords } from './merge';
+import { GameEvent, GameLog } from './games/log';
 import { recordKind } from './types';
 import { AlbumKeyInfo, PROTOCOL_VERSION, Session, SessionHooks } from './session';
 import type {
@@ -98,6 +99,8 @@ interface AlbumRuntime {
   forceFull: Set<string>;
   /** Bytes received for this album since the app started (for transfer rates). */
   bytesIn: number;
+  /** Group games being played (mirrored to state.games for persistence). */
+  games: GameLog;
 }
 
 export interface SyncProgress {
@@ -960,6 +963,8 @@ export class SyncEngine {
     ]);
     this.persist(albumId);
     this.sendManifest(s);
+    const games = rt.games.all();
+    if (games.length) void s.send({ t: 'game', events: games });
     this.emit(albumId);
   }
 
@@ -1023,9 +1028,56 @@ export class SyncEngine {
         return;
       case 'nofile':
         return this.onNoFile(s, h);
+      case 'game':
+        return this.onGameMessage(s, h);
       default:
         this.log(`ignoring message ${h.t}`);
     }
+  }
+
+  // ---------------------------------------------------------------- games
+
+  /** The trip's group-game log (read-only use; add events with addGameEvent). */
+  getGames(albumId: string): GameLog | null {
+    return this.albums.get(albumId)?.games ?? null;
+  }
+
+  /**
+   * Adds a game event by this phone and floods it to everyone connected. `game` is null
+   * for a new game (the event's own id becomes the game id). A `state` event's seq is its
+   * rev; an `act` gets the next seq for this phone. Returns null if the log refused it.
+   */
+  addGameEvent(albumId: string, game: string | null, type: 'state' | 'act', data: Record<string, unknown>): GameEvent | null {
+    const rt = this.requireAlbum(albumId);
+    const id = randomId(32);
+    const gameId = game ?? id;
+    const me = this.identity.deviceId;
+    const seq = type === 'state' ? Number(data.rev) || 0 : rt.games.nextSeq(gameId, me);
+    const ev: GameEvent = { id, game: gameId, by: me, seq, at: Date.now(), type, data };
+    if (!rt.games.accept(ev)) return null;
+    this.afterGameChange(rt, [ev], null);
+    return ev;
+  }
+
+  private onGameMessage(s: Session, h: Message['header']): void {
+    const rt = this.albums.get(s.album!.albumId);
+    if (!rt) return;
+    const events = Array.isArray(h.events) ? (h.events as GameEvent[]) : [];
+    const fresh = events.slice(0, 5000).filter((e) => rt.games.accept(e));
+    if (fresh.length) this.afterGameChange(rt, fresh, s);
+  }
+
+  private afterGameChange(rt: AlbumRuntime, fresh: GameEvent[], from: Session | null): void {
+    rt.games.prune();
+    // Forward right away (no debounce): games want snappy turns. Relaying is what lets
+    // a phone two hops away play along.
+    const live = fresh.filter((e) => rt.games.has(e.id));
+    if (live.length) {
+      for (const s of this.albumSessions(rt.state.id)) if (s !== from) void s.send({ t: 'game', events: live });
+    }
+    rt.state.games = rt.games.all();
+    this.persist(rt.state.id);
+    this.emit(rt.state.id);
   }
 
   // ---------------------------------------------------------------- manifest
@@ -1295,7 +1347,9 @@ export class SyncEngine {
       hidden: new Set(st.local?.hidden ?? []),
       forceFull: new Set(),
       bytesIn: 0,
+      games: new GameLog(Array.isArray(st.games) ? st.games : []),
     });
+    st.games = this.albums.get(st.id)!.games.all();
   }
 
   private async removeLocalFiles(rt: AlbumRuntime, id: string): Promise<void> {

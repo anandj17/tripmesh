@@ -1,3 +1,5 @@
+import type { GameKind } from '../core';
+
 /** Simple stack navigation. Add a route here when adding a screen. */
 export type Route =
   | { name: 'trips' }
@@ -9,6 +11,8 @@ export type Route =
   | { name: 'expenseEdit'; tripId: string; expenseId?: string }
   | { name: 'expense'; tripId: string; expenseId: string }
   | { name: 'settle'; tripId: string }
+  | { name: 'game'; tripId: string; gameId: string }
+  | { name: 'passGame'; tripId: string; kind: GameKind }
   | { name: 'tripStorage'; tripId: string }
   | { name: 'storage' }
   | { name: 'network' }

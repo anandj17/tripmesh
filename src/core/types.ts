@@ -108,6 +108,8 @@ export interface AlbumState {
   members: Record<string, Member>;
   /** This phone's own storage choices for the trip (not synced). */
   local?: LocalTripPrefs;
+  /** Recent group-game events (see core/games). Sent only to live sessions, never in manifests. */
+  games?: import('./games/log').GameEvent[];
 }
 
 export interface Identity {

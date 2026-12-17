@@ -11,6 +11,8 @@ import { Banner } from './components';
 import { DiagnosticsScreen } from './DiagnosticsScreen';
 import { ExpenseEditScreen } from './ExpenseEditScreen';
 import { ExpenseScreen } from './ExpenseScreen';
+import { GameScreen } from './games/GameScreen';
+import { PassGameScreen } from './games/PassGameScreen';
 import { InviteScreen } from './InviteScreen';
 import { LogoMark } from './Logo';
 import type { Nav, Route } from './nav';
@@ -150,6 +152,10 @@ function renderRoute(route: Route, { engine, store, background, nearby }: Servic
       return <ExpenseScreen engine={engine} tripId={route.tripId} expenseId={route.expenseId} nav={nav} />;
     case 'settle':
       return <SettleUpScreen engine={engine} tripId={route.tripId} nav={nav} />;
+    case 'game':
+      return <GameScreen engine={engine} store={store} tripId={route.tripId} gameId={route.gameId} nav={nav} />;
+    case 'passGame':
+      return <PassGameScreen engine={engine} store={store} tripId={route.tripId} kind={route.kind} nav={nav} />;
     case 'tripStorage':
       return <TripStorageScreen engine={engine} tripId={route.tripId} nav={nav} />;
     case 'storage':

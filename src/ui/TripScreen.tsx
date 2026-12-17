@@ -15,6 +15,7 @@ import { colors, radius, space, type, ui } from './theme';
 import { TRIP_FEATURES } from './trip/features';
 import { useToast } from './toast';
 import { makeActive, otherActiveName } from './activeTrip';
+import { GameInviteBanner } from './games/GamesTab';
 
 export function TripScreen(props: { engine: SyncEngine; store: FileStore; tripId: string; tab?: string; nav: Nav }) {
   const { engine, store, tripId, nav } = props;
@@ -92,6 +93,7 @@ export function TripScreen(props: { engine: SyncEngine; store: FileStore; tripId
           </View>
         ) : null}
         <SyncProgress engine={engine} tripId={tripId} />
+        {feature.key !== 'games' ? <GameInviteBanner engine={engine} tripId={tripId} nav={nav} /> : null}
         {TRIP_FEATURES.length > 1 ? (
           <View style={{ paddingHorizontal: space.lg }}>
             <Segmented
