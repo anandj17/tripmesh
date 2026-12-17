@@ -1,0 +1,13 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["TripmeshHotspotModule", "TripmeshMultipeerModule", "TripmeshBackgroundModule", "TripmeshBeaconModule"]
+  },
+  "android": {
+    "modules": [
+      "expo.modules.tripmeshnative.TripmeshHotspotModule",
+      "expo.modules.tripmeshnative.TripmeshBackgroundModule",
+      "expo.modules.tripmeshnative.TripmeshBeaconModule"
+    ]
+  }
+}

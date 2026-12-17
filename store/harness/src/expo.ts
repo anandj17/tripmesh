@@ -1,0 +1,10 @@
+export const NetworkStateType = { WIFI: 'WIFI', CELLULAR: 'CELLULAR', UNKNOWN: 'UNKNOWN' };
+export const getNetworkStateAsync = async () => ({ type: 'WIFI' });
+export const addNetworkStateListener = () => ({ remove() {} });
+export const StatusBar = () => null;
+export const useFonts = () => [true, null];
+export const CameraView = () => null;
+export const useCameraPermissions = () => [{ granted: true }, async () => ({ granted: true })];
+export const SafeAreaProvider = ({ children }: any) => children;
+export const SafeAreaView = ({ children }: any) => children;
+export const useSafeAreaInsets = () => ({ top: 0, bottom: 0, left: 0, right: 0 });

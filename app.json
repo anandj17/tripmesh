@@ -1,0 +1,115 @@
+{
+  "expo": {
+    "name": "TripMesh",
+    "slug": "tripsync",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.techiewanderer.tripmesh",
+      "infoPlist": {
+        "NSBonjourServices": [
+          "_tripmesh._tcp",
+          "_tripmesh-mpc._tcp",
+          "_tripmesh-mpc._udp",
+          "_tripmesh._tcp",
+          "_tripmesh-mpc._tcp",
+          "_tripmesh-mpc._udp"
+        ],
+        "NSLocalNetworkUsageDescription": "TripMesh connects directly to album members nearby (same Wi-Fi, an offline hotspot, or iPhone-to-iPhone) to share photos without the internet.",
+        "ITSAppUsesNonExemptEncryption": false,
+        "UIBackgroundModes": [
+          "bluetooth-central",
+          "bluetooth-peripheral",
+          "bluetooth-central",
+          "bluetooth-peripheral"
+        ],
+        "NSBluetoothAlwaysUsageDescription": "TripMesh uses Bluetooth to let your trip members know you're nearby, and to tell you when they are, so you can sync photos and expenses. It never tracks your location."
+      },
+      "entitlements": {
+        "com.apple.developer.networking.HotspotConfiguration": true
+      }
+    },
+    "android": {
+      "package": "com.techiewanderer.tripmesh",
+      "adaptiveIcon": {
+        "backgroundColor": "#0F766E",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.ACCESS_WIFI_STATE",
+        "android.permission.CHANGE_WIFI_MULTICAST_STATE",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_MEDIA_AUDIO",
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.ACCESS_WIFI_STATE",
+        "android.permission.CHANGE_WIFI_MULTICAST_STATE",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_MEDIA_AUDIO"
+      ],
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "expo-dev-client",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "TripMesh uses the camera to scan album invite QR codes.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "TripMesh lets you pick photos to add to a shared album.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "TripMesh saves album photos to your library when you ask it to.",
+          "savePhotosPermission": "TripMesh saves album photos to your library when you ask it to.",
+          "isAccessMediaLocationEnabled": false
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "extraProguardRules": "# react-native-zeroconf: DNSSD loads com.github.druk.dnssd.AppleDNSSD via Class.forName,\n# and its JNI code calls back into these classes by name. Keep them unshrunk and unrenamed.\n-keep class com.github.druk.dnssd.** { *; }\n-keep class com.balthazargronon.RCTZeroconf.** { *; }\n-keep class com.asterinet.react.tcpsocket.** { *; }\n-keep class expo.modules.tripmeshnative.** { *; }"
+          }
+        }
+      ],
+      "expo-localization",
+      "expo-font"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "3ab90616-ca3a-4521-a4d6-f1a1d351d2bd"
+      }
+    },
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/3ab90616-ca3a-4521-a4d6-f1a1d351d2bd"
+    }
+  }
+}

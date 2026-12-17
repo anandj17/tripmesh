@@ -1,0 +1,16 @@
+{
+  "name": "tripmesh-store-harness",
+  "private": true,
+  "description": "Renders the real TripMesh screens in headless Chrome (react-native-web) with sample data, for store screenshots.",
+  "scripts": {
+    "build": "node build.mjs",
+    "shots": "node build.mjs && node shoot.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native-svg": "15.16.0",
+    "react-native-web": "^0.21.0"
+  }
+}
