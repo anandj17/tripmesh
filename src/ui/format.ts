@@ -63,3 +63,25 @@ export function initials(name: string): string {
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
+
+/** A video record (a photo record with media 'video'). */
+export const isVideo = (r?: { media?: string } | null): boolean => r?.media === 'video';
+
+/** "3 photos", "1 video", "3 photos and 2 videos" (and "0 photos" for none). */
+export function mediaCount(items: { media?: string }[]): string {
+  const videos = items.filter(isVideo).length;
+  return countLabel(items.length - videos, videos);
+}
+
+/** Same, from counts. */
+export function countLabel(photos: number, videos: number): string {
+  if (videos === 0) return plural(photos, 'photo');
+  if (photos === 0) return plural(videos, 'video');
+  return `${plural(photos, 'photo')} and ${plural(videos, 'video')}`;
+}
+
+/** Clip length as m:ss. */
+export function clipLength(seconds: number | undefined): string {
+  const s = Math.max(0, Math.round(seconds ?? 0));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}

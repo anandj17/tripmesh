@@ -2,58 +2,154 @@ import { File } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { Album, Asset, requestPermissionsAsync } from 'expo-media-library';
+import * as VideoThumbnails from 'expo-video-thumbnails';
+import { Platform } from 'react-native';
+import { VideoCompressor } from '../../modules/tripmesh-native';
 import type { SyncEngine } from '../core';
 
 const THUMB_SIZE = 400;
+/** Videos are shrunk before sharing: 720p H.264 (iOS via the picker's export preset, Android natively). */
+const VIDEO_SHORT_SIDE = 720;
+const VIDEO_BITRATE = 2_500_000;
+export const MAX_VIDEO_SECONDS = 5 * 60;
+/** Each file passes through memory whole (hashing, sending), so keep clips well under the 200 MB transfer cap. */
+const MAX_VIDEO_BYTES = 120 * 1024 * 1024;
 
-/** Opens the gallery (multi-select) and adds the picked photos. Returns how many were added. */
-export async function pickAndAddPhotos(
-  engine: SyncEngine,
-  albumId: string,
-  onProgress?: (done: number, total: number) => void,
-): Promise<number> {
+export interface AddResult {
+  photos: number;
+  videos: number;
+  /** Videos left out, with the reason (too long, too big, couldn't compress). */
+  skipped: string[];
+}
+
+/** done/total count items; note says what's happening to the current one (e.g. "Compressing video · 40%"). */
+export type AddProgress = (done: number, total: number, note?: string) => void;
+
+/** Opens the gallery (multi-select) and adds the picked photos and videos. */
+export async function pickAndAddPhotos(engine: SyncEngine, albumId: string, onProgress?: AddProgress): Promise<AddResult> {
   const res = await ImagePicker.launchImageLibraryAsync({
-    mediaTypes: ['images'],
+    mediaTypes: ['images', 'videos'],
     allowsMultipleSelection: true,
     selectionLimit: 0,
     exif: false,
     // iOS: hand us JPEG instead of HEIC so every phone can display the files.
     preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+    // iOS: the picker transcodes videos to 720p H.264 MP4 (Android compresses below).
+    videoExportPreset: ImagePicker.VideoExportPreset.H264_1280x720,
   });
-  if (res.canceled) return 0;
-  let added = 0;
-  for (let i = 0; i < res.assets.length; i++) {
-    onProgress?.(i, res.assets.length);
+  const out: AddResult = { photos: 0, videos: 0, skipped: [] };
+  if (res.canceled) return out;
+  const total = res.assets.length;
+  for (let i = 0; i < total; i++) {
+    const a = res.assets[i];
+    const isVideo = a.type === 'video';
+    onProgress?.(i, total, isVideo ? 'Preparing video' : undefined);
     try {
-      if (await addOne(engine, albumId, res.assets[i])) added++;
+      if (isVideo) {
+        const why = await addVideo(engine, albumId, a, (note) => onProgress?.(i, total, note));
+        if (why === true) out.videos++;
+        else if (why) out.skipped.push(why);
+      } else if (await addImage(engine, albumId, a)) out.photos++;
     } catch (e) {
-      console.warn('could not add photo', e);
+      console.warn('could not add', a.type, e);
+      if (isVideo) out.skipped.push(`a video couldn't be added (${e instanceof Error ? e.message : String(e)})`);
     }
   }
-  onProgress?.(res.assets.length, res.assets.length);
-  return added;
+  onProgress?.(total, total);
+  return out;
 }
 
-async function addOne(engine: SyncEngine, albumId: string, a: ImagePicker.ImagePickerAsset): Promise<boolean> {
-  const full = await new File(a.uri).bytes();
-  const ctx = ImageManipulator.manipulate(a.uri);
-  ctx.resize(a.height > a.width ? { height: THUMB_SIZE } : { width: THUMB_SIZE });
+/** Resizes an image (photo, or a video frame) to a small JPEG preview. */
+async function makeThumb(uri: string, width: number, height: number): Promise<{ bytes: Uint8Array; width: number; height: number }> {
+  const ctx = ImageManipulator.manipulate(uri);
+  ctx.resize(height > width ? { height: THUMB_SIZE } : { width: THUMB_SIZE });
   const ref = await ctx.renderAsync();
   const saved = await ref.saveAsync({ format: SaveFormat.JPEG, compress: 0.7 });
-  const thumbFile = new File(saved.uri);
-  const thumb = await thumbFile.bytes();
+  const f = new File(saved.uri);
+  const bytes = await f.bytes();
+  deleteQuietly(saved.uri);
+  return { bytes, width: saved.width, height: saved.height };
+}
+
+function deleteQuietly(uri: string): void {
   try {
-    thumbFile.delete();
+    const f = new File(uri);
+    if (f.exists) f.delete();
   } catch {
     // temp file, ignore
   }
+}
+
+async function addImage(engine: SyncEngine, albumId: string, a: ImagePicker.ImagePickerAsset): Promise<boolean> {
+  const full = await new File(a.uri).bytes();
+  const thumb = await makeThumb(a.uri, a.width, a.height);
   const id = await engine.addPhoto(albumId, {
     full,
-    thumb,
-    width: a.width || saved.width,
-    height: a.height || saved.height,
+    thumb: thumb.bytes,
+    width: a.width || thumb.width,
+    height: a.height || thumb.height,
   });
   return id !== null;
+}
+
+const fmtDuration = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+
+/** Compresses (Android), makes a preview frame and adds the video. true when added, or why it was left out. */
+async function addVideo(
+  engine: SyncEngine,
+  albumId: string,
+  a: ImagePicker.ImagePickerAsset,
+  note: (text: string) => void,
+): Promise<true | string | null> {
+  // The picker reports milliseconds.
+  const seconds = (a.duration ?? 0) / 1000;
+  if (seconds > MAX_VIDEO_SECONDS) {
+    return `a ${fmtDuration(seconds)} video is longer than ${MAX_VIDEO_SECONDS / 60} minutes`;
+  }
+  let uri = a.uri;
+  let width = a.width;
+  let height = a.height;
+  let duration = seconds;
+  let temp: string | null = null;
+  if (Platform.OS === 'android' && VideoCompressor) {
+    note('Compressing video');
+    const sub = VideoCompressor.addListener('onProgress', (e) => {
+      if (e.uri === a.uri) note(`Compressing video · ${Math.round(e.progress * 100)}%`);
+    });
+    try {
+      const c = await VideoCompressor.compress(a.uri, VIDEO_SHORT_SIDE, VIDEO_BITRATE);
+      uri = c.uri;
+      if (c.compressed) temp = c.uri;
+      width = c.width || width;
+      height = c.height || height;
+      duration = c.duration || duration;
+    } finally {
+      sub.remove();
+    }
+  }
+  try {
+    const file = new File(uri);
+    if ((file.size ?? 0) > MAX_VIDEO_BYTES) {
+      return `a ${fmtDuration(duration)} video is too big to share (over ${MAX_VIDEO_BYTES / 1024 / 1024} MB)`;
+    }
+    note('Making a preview');
+    const frame = await VideoThumbnails.getThumbnailAsync(uri, { time: Math.min(1000, (duration * 1000) / 2), quality: 0.8 });
+    const thumb = await makeThumb(frame.uri, frame.width, frame.height);
+    deleteQuietly(frame.uri);
+    note('Adding video');
+    const full = await file.bytes();
+    const id = await engine.addPhoto(albumId, {
+      full,
+      thumb: thumb.bytes,
+      width: width || frame.width,
+      height: height || frame.height,
+      media: 'video',
+      duration: Math.round(duration * 10) / 10,
+    });
+    return id !== null ? true : null;
+  } finally {
+    if (temp) deleteQuietly(temp);
+  }
 }
 
 async function ensureSavePermission(): Promise<void> {

@@ -39,3 +39,6 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# rendered demo videos (large; kept out of git)
+/store/video/

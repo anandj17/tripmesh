@@ -3,7 +3,7 @@
 // illustrated stand-in photos into out/photos/.
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -61,3 +61,17 @@ await build({
   plugins: [plugin(stubs)],
 });
 console.log('built out/bundle.js');
+
+// 3. The demo video's screens (src/demo.tsx), served by out/demo.html.
+await build({
+  ...common,
+  entryPoints: [join(H, 'src', 'demo.tsx')],
+  outfile: join(H, 'out', 'demo.js'),
+  format: 'iife',
+  mainFields: ['browser', 'module', 'main'],
+  define: { ...common.define, global: 'window' },
+  alias: { 'react-native': 'react-native-web', react: join(NM, 'react'), 'react-dom': join(NM, 'react-dom'), 'react-native-svg': join(NM, 'react-native-svg') },
+  plugins: [plugin(stubs)],
+});
+writeFileSync(join(H, 'out', 'demo.html'), readFileSync(join(H, 'index.html'), 'utf8').replace('bundle.js', 'demo.js'));
+console.log('built out/demo.js');

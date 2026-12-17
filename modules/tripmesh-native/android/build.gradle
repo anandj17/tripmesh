@@ -16,3 +16,11 @@ android {
     abortOnError false
   }
 }
+
+dependencies {
+  // Video compression. Keep the version equal to expo-video's androidxMedia3Version (all media3 artifacts must match).
+  def media3Version = "1.9.1"
+  implementation "androidx.media3:media3-transformer:${media3Version}"
+  implementation "androidx.media3:media3-effect:${media3Version}"
+  implementation "androidx.media3:media3-common:${media3Version}"
+}

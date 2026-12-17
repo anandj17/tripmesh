@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { pickAndAddPhotos, saveManyToGallery } from '../../rn/photos';
 import { Button, EmptyState, Fab, IconButton, IconName } from '../components';
 import { Spot } from '../art/Spots';
-import { plural } from '../format';
+import { clipLength, countLabel, isVideo, mediaCount, plural } from '../format';
 import { colors, space, type } from '../theme';
 import { useToast } from '../toast';
 import { useEngineVersion } from '../useEngine';
@@ -23,12 +23,22 @@ export function PhotosTab({ engine, store, tripId, nav }: TabProps) {
   const me = engine.identity.deviceId;
   const tripName = engine.getAlbum(tripId)?.name ?? 'TripMesh';
   const selecting = selected !== null;
+  const recs = (ids: string[]) => ids.map((id) => engine.getAlbum(tripId)?.records[id]).filter((r) => !!r);
 
   const add = async () => {
     try {
       setProgress('Opening…');
-      const n = await pickAndAddPhotos(engine, tripId, (done, total) => setProgress(`Adding ${Math.min(done + 1, total)} of ${total}`));
-      if (n > 0) toast(`Added ${plural(n, 'photo')}`);
+      const r = await pickAndAddPhotos(engine, tripId, (done, total, note) => {
+        const n = `${Math.min(done + 1, total)} of ${total}`;
+        setProgress(note ? (total > 1 ? `${note} (${n})` : note) : `Adding ${n}`);
+      });
+      if (r.photos + r.videos > 0) toast(`Added ${countLabel(r.photos, r.videos)}`);
+      if (r.skipped.length) {
+        Alert.alert(
+          r.skipped.length === 1 ? 'A video was left out' : `${r.skipped.length} videos were left out`,
+          `${r.skipped.map((x) => `• ${x[0].toUpperCase()}${x.slice(1)}`).join('\n')}\n\nVideos can be up to 5 minutes. Trim longer ones in your gallery, then add them again.`,
+        );
+      }
     } catch (e) {
       toast(e instanceof Error ? e.message : "Couldn't add photos", 'error');
     } finally {
@@ -56,20 +66,21 @@ export function PhotosTab({ engine, store, tripId, nav }: TabProps) {
       const uris = ready.map((id) => store.uriFor(tripId, 'full', id)).filter((u): u is string => !!u);
       const { saved, failed } = await saveManyToGallery(uris, tripName, (d, t) => setProgress(`Saving ${Math.min(d + 1, t)} of ${t}`));
       const notes = [missing ? `${missing} not downloaded yet` : '', failed ? `${failed} failed` : ''].filter(Boolean).join(', ');
-      toast(`Saved ${plural(saved, 'photo')} to “${tripName}” in your gallery${notes ? ` (${notes})` : ''}`, failed ? 'info' : 'success');
+      toast(`Saved ${failed ? plural(saved, 'item') : mediaCount(recs(ready))} to “${tripName}” in your gallery${notes ? ` (${notes})` : ''}`, failed ? 'info' : 'success');
       setSelected(null);
     } catch (e) {
-      Alert.alert("Couldn't save photos", e instanceof Error ? e.message : String(e));
+      Alert.alert("Couldn't save to your gallery", e instanceof Error ? e.message : String(e));
     } finally {
       setProgress(null);
     }
   };
 
   const saveAll = () => {
-    const ready = photos.filter((p) => engine.hasFile(tripId, 'full', p.id)).length;
+    const readyRecs = photos.filter((p) => engine.hasFile(tripId, 'full', p.id));
+    const ready = readyRecs.length;
     Alert.alert(
-      'Save all photos?',
-      `${plural(ready, 'photo')} will be saved to an album called “${tripName}” in your gallery.${ready < photos.length ? ` ${photos.length - ready} aren't on this phone in full size yet and will be skipped.` : ''}`,
+      photos.some(isVideo) ? 'Save all photos and videos?' : 'Save all photos?',
+      `${mediaCount(readyRecs)} will be saved to an album called “${tripName}” in your gallery.${ready < photos.length ? ` ${photos.length - ready} aren't on this phone in full size yet and will be skipped.` : ''}`,
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Save all', onPress: () => void save(photos.map((p) => p.id)) },
@@ -80,7 +91,7 @@ export function PhotosTab({ engine, store, tripId, nav }: TabProps) {
   const freeUp = (ids: string[]) => {
     const mine = ids.filter((id) => engine.getAlbum(tripId)?.records[id]?.author === me).length;
     Alert.alert(
-      `Remove ${plural(ids.length, 'photo')} from this phone?`,
+      `Remove ${mediaCount(recs(ids))} from this phone?`,
       `Only this phone is affected. Others keep their copies.${mine ? `\n\n${mine} of these you added yourself. Make sure someone else has them first, or they could be lost.` : ''}`,
       [
         { text: 'Cancel', style: 'cancel' },
@@ -98,7 +109,7 @@ export function PhotosTab({ engine, store, tripId, nav }: TabProps) {
           onPress: async () => {
             await engine.removeFromDevice(tripId, ids, 'hide');
             setSelected(null);
-            toast(`Hidden ${plural(ids.length, 'photo')}. Restore them in Storage.`);
+            toast(`Hidden ${mediaCount(recs(ids))}. Restore them in Storage.`);
           },
         },
       ],
@@ -106,15 +117,16 @@ export function PhotosTab({ engine, store, tripId, nav }: TabProps) {
   };
 
   const deleteForEveryone = (ids: string[]) =>
-    Alert.alert(`Delete ${plural(ids.length, 'photo')} for everyone?`, "They'll be removed from every phone in the trip.", [
+    Alert.alert(`Delete ${mediaCount(recs(ids))} for everyone?`, "They'll be removed from every phone in the trip.", [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
         style: 'destructive',
         onPress: async () => {
+          const label = mediaCount(recs(ids));
           for (const id of ids) await engine.deletePhoto(tripId, id);
           setSelected(null);
-          toast(`Deleted ${plural(ids.length, 'photo')}`);
+          toast(`Deleted ${label}`);
         },
       },
     ]);
@@ -129,7 +141,7 @@ export function PhotosTab({ engine, store, tripId, nav }: TabProps) {
         body={
           hidden
             ? `${plural(hidden, 'photo')} hidden on this phone. Add more, or restore them in Storage.`
-            : 'Add photos from your gallery. Everyone in the trip gets them when your phones are near each other.'
+            : 'Add photos and videos from your gallery. Everyone in the trip gets them when your phones are near each other.'
         }
         action={<Button title={progress ?? 'Add photos'} icon="add" onPress={add} busy={!!progress} style={{ marginTop: space.sm }} />}
       />
@@ -154,7 +166,7 @@ export function PhotosTab({ engine, store, tripId, nav }: TabProps) {
         </View>
       ) : (
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: space.lg, paddingRight: space.sm, paddingBottom: space.xs }}>
-          <Text style={[type.caption, { flex: 1 }]}>{plural(photos.length, 'photo')} · press and hold to select</Text>
+          <Text style={[type.caption, { flex: 1 }]}>{mediaCount(photos)} · press and hold to select</Text>
           <Button title="Select" kind="ghost" small onPress={() => setSelected(new Set())} />
           <IconButton icon="download-outline" label="Save all to gallery" size={22} onPress={saveAll} />
         </View>
@@ -188,6 +200,12 @@ export function PhotosTab({ engine, store, tripId, nav }: TabProps) {
               {uri && noFull ? (
                 <View style={{ position: 'absolute', left: 6, bottom: 6, backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: 10, padding: 3 }}>
                   <Ionicons name={engine.isFullSkipped(tripId, item.id) ? 'cloud-outline' : 'hourglass-outline'} size={12} color="#fff" />
+                </View>
+              ) : null}
+              {isVideo(item) ? (
+                <View style={{ position: 'absolute', right: 6, bottom: 6, flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: 10, paddingHorizontal: 6, paddingVertical: 2 }}>
+                  <Ionicons name="play" size={10} color="#fff" />
+                  <Text style={{ color: '#fff', fontSize: 11, fontWeight: '600' }}>{clipLength(item.duration)}</Text>
                 </View>
               ) : null}
               {selecting ? (

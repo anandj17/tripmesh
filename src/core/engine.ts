@@ -52,6 +52,10 @@ export interface NewPhoto {
   width: number;
   height: number;
   createdAt?: number;
+  /** A video clip: the full file is an MP4 and the thumb a JPEG frame. */
+  media?: 'video';
+  /** video: length in seconds */
+  duration?: number;
 }
 
 interface AlbumRuntime {
@@ -582,6 +586,7 @@ export class SyncEngine {
         size: photo.full.length,
         width: photo.width,
         height: photo.height,
+        ...(photo.media === 'video' ? { media: 'video' as const, duration: photo.duration } : {}),
         deleted: false,
       };
     }

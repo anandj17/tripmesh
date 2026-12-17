@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, Text, View } from 'react-native';
+import { useVideoPlayer, VideoView } from 'expo-video';
 import type { SyncEngine } from '../core';
 import type { FileStore } from '../rn/fileStore';
 import { saveToGallery } from '../rn/photos';
 import { EmptyState, Header, IconButton } from './components';
-import { shortDate } from './format';
+import { clipLength, isVideo, shortDate } from './format';
 import type { Nav } from './nav';
 import { space, ui } from './theme';
 import { useToast } from './toast';
@@ -21,7 +22,7 @@ export function ViewerScreen(props: { engine: SyncEngine; store: FileStore; trip
     return (
       <View style={ui.screen}>
         <Header onBack={nav.pop} />
-        <EmptyState icon="trash-outline" title="Photo deleted" body="The person who added this photo deleted it." />
+        <EmptyState icon="trash-outline" title="Deleted" body="The person who added this deleted it." />
       </View>
     );
   }
@@ -30,10 +31,13 @@ export function ViewerScreen(props: { engine: SyncEngine; store: FileStore; trip
   const thumb = engine.hasFile(tripId, 'thumb', photoId) ? store.uriFor(tripId, 'thumb', photoId) : null;
   const mine = rec.author === engine.identity.deviceId;
   const uri = full ?? thumb;
+  const video = isVideo(rec);
+  const noun = video ? 'video' : 'photo';
+  const Noun = video ? 'Video' : 'Photo';
 
   const save = async () => {
     if (!full) {
-      toast('The full photo is still on its way. Try again once it has arrived.', 'info');
+      toast(`The full ${noun} is still on its way. Try again once it has arrived.`, 'info');
       return;
     }
     setSaving(true);
@@ -51,11 +55,11 @@ export function ViewerScreen(props: { engine: SyncEngine; store: FileStore; trip
 
   const download = () => {
     const now = engine.downloadFull(tripId, photoId);
-    toast(now ? 'Downloading full photo…' : 'It will download when someone who has it is nearby', now ? 'success' : 'info');
+    toast(now ? `Downloading full ${noun}…` : 'It will download when someone who has it is nearby', now ? 'success' : 'info');
   };
 
   const more = () =>
-    Alert.alert('This photo on your phone', 'Only this phone is affected. Others keep their copies.', [
+    Alert.alert(`This ${noun} on your phone`, 'Only this phone is affected. Others keep their copies.', [
       ...(full
         ? [
             {
@@ -72,7 +76,7 @@ export function ViewerScreen(props: { engine: SyncEngine; store: FileStore; trip
         style: 'destructive' as const,
         onPress: async () => {
           await engine.removeFromDevice(tripId, [photoId], 'hide');
-          toast('Photo hidden. Restore it in Storage.');
+          toast(`${Noun} hidden. Restore it in Storage.`);
           nav.pop();
         },
       },
@@ -80,14 +84,14 @@ export function ViewerScreen(props: { engine: SyncEngine; store: FileStore; trip
     ]);
 
   const del = () =>
-    Alert.alert('Delete photo?', "It will be removed from everyone's phone in this trip.", [
+    Alert.alert(`Delete ${noun}?`, "It will be removed from everyone's phone in this trip.", [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
         style: 'destructive',
         onPress: async () => {
           await engine.deletePhoto(tripId, photoId);
-          toast('Photo deleted');
+          toast(`${Noun} deleted`);
           nav.pop();
         },
       },
@@ -102,19 +106,21 @@ export function ViewerScreen(props: { engine: SyncEngine; store: FileStore; trip
           <Text style={{ color: white, fontSize: 16, fontWeight: '600' }} numberOfLines={1}>
             {mine ? 'You' : rec.authorName || 'Someone'}
           </Text>
-          <Text style={{ color: '#CBD5E1', fontSize: 13 }}>{shortDate(rec.createdAt)}</Text>
+          <Text style={{ color: '#CBD5E1', fontSize: 13 }}>{shortDate(rec.createdAt)}{video ? ` · ${clipLength(rec.duration)}` : ''}</Text>
         </View>
         {saving ? <ActivityIndicator color={white} style={{ marginHorizontal: 10 }} /> : <IconButton icon="download-outline" label="Save to gallery" color={full ? white : '#64748B'} onPress={save} />}
         {mine ? <IconButton icon="trash-outline" label="Delete" color={white} onPress={del} /> : null}
         <IconButton icon="ellipsis-horizontal" label="More" color={white} onPress={more} />
       </View>
       <View style={{ flex: 1, justifyContent: 'center' }}>
-        {uri ? (
+        {video && full ? (
+          <ClipPlayer uri={full} />
+        ) : uri ? (
           <Image source={{ uri }} style={{ flex: 1 }} resizeMode="contain" blurRadius={full ? 0 : 3} />
         ) : (
           <View style={{ alignItems: 'center', gap: space.md }}>
             <ActivityIndicator color={white} />
-            <Text style={{ color: white }}>Waiting for this photo…</Text>
+            <Text style={{ color: white }}>Waiting for this {noun}…</Text>
           </View>
         )}
         {!full && uri && skipped ? (
@@ -122,15 +128,24 @@ export function ViewerScreen(props: { engine: SyncEngine; store: FileStore; trip
             onPress={download}
             style={{ position: 'absolute', bottom: space.xl, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#fff', borderRadius: 999, paddingHorizontal: 18, paddingVertical: 10 }}
           >
-            <Text style={{ color: '#000', fontWeight: '600' }}>Download full photo</Text>
+            <Text style={{ color: '#000', fontWeight: '600' }}>Download full {noun}</Text>
           </Pressable>
         ) : !full && uri ? (
           <View style={{ position: 'absolute', bottom: space.xl, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: 999, paddingHorizontal: 16, paddingVertical: 8 }}>
             <ActivityIndicator size="small" color={white} />
-            <Text style={{ color: white }}>Waiting for full photo</Text>
+            <Text style={{ color: white }}>Waiting for full {noun}</Text>
           </View>
         ) : null}
       </View>
     </View>
   );
+}
+
+/** Plays a video file with the system controls; starts playing when opened. */
+function ClipPlayer(props: { uri: string }) {
+  const player = useVideoPlayer(props.uri, (p) => {
+    p.loop = false;
+    p.play();
+  });
+  return <VideoView player={player} style={{ flex: 1 }} contentFit="contain" nativeControls />;
 }

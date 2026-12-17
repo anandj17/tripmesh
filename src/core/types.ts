@@ -44,6 +44,10 @@ export interface TripRecord {
   height?: number;
   /** photo: full-size file bytes (for progress and storage estimates) */
   size?: number;
+  /** photo: 'video' for a video clip (the full file is an MP4, the thumb a JPEG frame); absent = still photo */
+  media?: 'video';
+  /** video: length in seconds */
+  duration?: number;
   expense?: ExpenseData;
   settlement?: SettlementData;
 }

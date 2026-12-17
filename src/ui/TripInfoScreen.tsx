@@ -6,7 +6,7 @@ import { Avatar, Button, Chip, Divider, ListRow, Section } from './components';
 import { TripHero } from './TripHero';
 import { capsLine, memberHint, myPlatform, platformLabel } from './connect';
 import { ConnectSheet, platformIcon, useConnectState } from './ConnectSheet';
-import { plural, shortDate, timeAgo } from './format';
+import { mediaCount, plural, shortDate, timeAgo } from './format';
 import type { Nav } from './nav';
 import { colors, radius, space, type, ui } from './theme';
 import { EXPENSES_LIVE } from './trip/features';
@@ -22,7 +22,7 @@ export function TripInfoScreen(props: { engine: SyncEngine; tripId: string; nav:
   const { advice, members } = useConnectState(engine, tripId);
   const trip = engine.getAlbum(tripId);
   if (!trip) return null;
-  const photos = engine.getPhotos(tripId).length;
+  const media = engine.getPhotos(tripId);
   const expenses = engine.getRecords(tripId, 'expense').length;
   const iphones = Object.values(trip.members).filter((m) => m.platform === 'ios').length;
   const androids = Object.values(trip.members).filter((m) => m.platform === 'android').length;
@@ -33,7 +33,7 @@ export function TripInfoScreen(props: { engine: SyncEngine; tripId: string; nav:
       <TripHero trip={trip} subtitle={`Created ${shortDate(trip.createdAt)}`} onBack={nav.pop} height={200} />
       <ScrollView contentContainerStyle={{ paddingVertical: space.lg, gap: space.xl }}>
         <Text style={[type.bodySoft, { paddingHorizontal: space.lg }]}>
-          {plural(photos, 'photo')}
+          {mediaCount(media)}
           {EXPENSES_LIVE ? ` · ${plural(expenses, 'expense')}` : ''}
           {iphones || androids ? ` · ${[iphones ? plural(iphones, 'iPhone') : '', androids ? `${androids} Android` : ''].filter(Boolean).join(', ')}` : ''}
         </Text>

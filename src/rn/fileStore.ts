@@ -4,7 +4,8 @@ import type { AlbumState, FileKind, Store } from '../core';
 const SAVE_DEBOUNCE_MS = 500;
 
 /**
- * Layout: <documents>/tripmesh/albums/<albumId>/{state.json, thumbs/<id>.jpg, full/<id>.jpg}
+ * Layout: <documents>/tripmesh/albums/<albumId>/{state.json, thumbs/<id>.jpg, full/<id>.jpg|<id>.mp4}
+ * Full-size videos keep an .mp4 name (players and the gallery go by it); the kind is read from the bytes.
  */
 export class FileStore implements Store {
   private root = new Directory(Paths.document, 'tripmesh', 'albums');
@@ -58,7 +59,7 @@ export class FileStore implements Store {
     const dir = this.kindDir(albumId, kind);
     return dir
       .list()
-      .filter((e): e is File => e instanceof File && e.name.endsWith('.jpg'))
+      .filter((e): e is File => e instanceof File && (e.name.endsWith('.jpg') || e.name.endsWith('.mp4')))
       .map((f) => f.name.slice(0, -4));
   }
 
@@ -68,7 +69,7 @@ export class FileStore implements Store {
   }
 
   async writeFile(albumId: string, kind: FileKind, id: string, data: Uint8Array): Promise<void> {
-    const f = this.file(albumId, kind, id);
+    const f = this.file(albumId, kind, id, isMp4(data) ? 'mp4' : 'jpg');
     if (!f.exists) f.create({ intermediates: true });
     await f.write(data);
   }
@@ -124,9 +125,16 @@ export class FileStore implements Store {
     return f.exists ? f.uri : null;
   }
 
-  private file(albumId: string, kind: FileKind, id: string): File {
+  /** The file for this id: the given extension when writing, else whichever exists (.mp4 for videos). */
+  private file(albumId: string, kind: FileKind, id: string, ext?: 'jpg' | 'mp4'): File {
     if (!/^[0-9a-f]{64}$/.test(id)) throw new Error('bad photo id');
-    return new File(this.kindDir(albumId, kind), `${id}.jpg`);
+    const dir = this.kindDir(albumId, kind);
+    if (ext) return new File(dir, `${id}.${ext}`);
+    if (kind === 'full') {
+      const video = new File(dir, `${id}.mp4`);
+      if (video.exists) return video;
+    }
+    return new File(dir, `${id}.jpg`);
   }
 
   private albumDir(albumId: string): Directory {
@@ -141,6 +149,11 @@ export class FileStore implements Store {
     ensureDir(d);
     return d;
   }
+}
+
+/** MP4 and QuickTime files carry "ftyp" at byte 4. */
+export function isMp4(data: Uint8Array): boolean {
+  return data.length > 8 && data[4] === 0x66 && data[5] === 0x74 && data[6] === 0x79 && data[7] === 0x70;
 }
 
 function ensureDir(d: Directory): void {

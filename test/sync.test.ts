@@ -314,3 +314,33 @@ test('connecting to an address directly works without discovery, and ignores str
     await Promise.all([A.engine.stop(), B.engine.stop(), C.engine.stop()]);
   }
 });
+
+test('videos sync like photos and keep their media type and length', async () => {
+  const net = new FakeNetwork();
+  const A = await makeDevice(net, 'Alice');
+  const B = await makeDevice(net, 'Bob');
+  try {
+    const album = await A.engine.createAlbum('Trip');
+    await B.engine.joinAlbum(await inviteFor(A, album));
+    // An MP4 starts with a box whose type is "ftyp".
+    const clip = fakePhoto(2_000_000);
+    clip.full.set([0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70], 0);
+    const id = (await A.engine.addPhoto(album, { ...clip, media: 'video', duration: 12.5 }))!;
+    const still = (await A.engine.addPhoto(album, fakePhoto(1000)))!;
+    // Adding the same clip again keeps one copy.
+    assert.equal(await A.engine.addPhoto(album, { ...clip, media: 'video', duration: 12.5 }), id);
+    assert.equal(A.engine.getPhotos(album).length, 2);
+
+    await A.engine.start();
+    await B.engine.start();
+    await waitFor(() => hasAll(B, album, [id, still]), 'B has the video and the photo');
+
+    const rec = B.engine.getAlbum(album)!.records[id];
+    assert.equal(rec.media, 'video');
+    assert.equal(rec.duration, 12.5);
+    assert.equal(B.engine.getAlbum(album)!.records[still].media, undefined);
+    assert.ok(equalBytes(B.store.file(album, 'full', id)!, clip.full), 'video bytes match');
+  } finally {
+    await stopAll(A, B);
+  }
+});

@@ -129,3 +129,26 @@ declare class TripmeshBeaconModule extends NativeModule<BeaconEvents> {
 }
 
 export const Beacon = requireOptionalNativeModule<TripmeshBeaconModule>('TripmeshBeacon');
+
+export interface CompressedVideo {
+  uri: string;
+  width: number;
+  height: number;
+  /** seconds */
+  duration: number;
+  /** false when the video was already small and is returned as it was */
+  compressed: boolean;
+}
+
+type VideoEvents = {
+  onProgress: (e: { uri: string; progress: number }) => void;
+};
+
+declare class TripmeshVideoModule extends NativeModule<VideoEvents> {
+  /** Android: H.264 MP4, short side at most maxShortSide px, about videoBitrate bits/s. */
+  compress(uri: string, maxShortSide: number, videoBitrate: number): Promise<CompressedVideo>;
+  cancel(): Promise<void>;
+}
+
+/** Android only (iOS compresses in the photo picker); null in builds from before it was added. */
+export const VideoCompressor = requireOptionalNativeModule<TripmeshVideoModule>('TripmeshVideo');

@@ -7,7 +7,7 @@ import { LogoMark, Wordmark } from './Logo';
 import { sceneFor, Scrim, TravelScene } from './art/Scenes';
 import { Spot } from './art/Spots';
 import { EXPENSES_LIVE } from './trip/features';
-import { money, plural } from './format';
+import { money, mediaCount, plural } from './format';
 import { useHealth } from './health';
 import { HealthBanner } from './HealthBanner';
 import type { Nav } from './nav';
@@ -78,7 +78,7 @@ export function TripsScreen(props: { engine: SyncEngine; nav: Nav }) {
         }
         renderItem={({ item, index }) => {
           const recs = Object.values(item.records);
-          const photos = recs.filter((r) => !r.deleted && (r.kind ?? 'photo') === 'photo').length;
+          const media = recs.filter((r) => !r.deleted && (r.kind ?? 'photo') === 'photo');
           const members = Object.values(item.members).sort((a, b) => (a.deviceId === engine.identity.deviceId ? -1 : b.deviceId === engine.identity.deviceId ? 1 : 0));
           const mine = balanceFor(computeBalances(recs), engine.identity.deviceId);
           const st = engine.getStatus(item.id);
@@ -112,7 +112,7 @@ export function TripsScreen(props: { engine: SyncEngine; nav: Nav }) {
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
                 <AvatarStack people={members.map((m) => ({ id: m.deviceId, name: m.name || '?' }))} />
                 <Text style={[type.caption, { flex: 1 }]}>
-                  {plural(members.length, 'member')} · {plural(photos, 'photo')}
+                  {plural(members.length, 'member')} · {mediaCount(media)}
                 </Text>
                 <Ionicons name="chevron-forward" size={18} color={colors.faint} />
               </View>

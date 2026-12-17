@@ -76,7 +76,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "TripMesh lets you pick photos to add to a shared album.",
+          "photosPermission": "TripMesh lets you pick photos and videos to add to a shared trip.",
           "cameraPermission": "TripMesh uses the camera to scan album invite QR codes.",
           "microphonePermission": false
         }
@@ -84,8 +84,8 @@
       [
         "expo-media-library",
         {
-          "photosPermission": "TripMesh saves album photos to your library when you ask it to.",
-          "savePhotosPermission": "TripMesh saves album photos to your library when you ask it to.",
+          "photosPermission": "TripMesh saves trip photos and videos to your library when you ask it to.",
+          "savePhotosPermission": "TripMesh saves trip photos and videos to your library when you ask it to.",
           "isAccessMediaLocationEnabled": false
         }
       ],
@@ -98,7 +98,8 @@
         }
       ],
       "expo-localization",
-      "expo-font"
+      "expo-font",
+      "expo-video"
     ],
     "extra": {
       "eas": {
