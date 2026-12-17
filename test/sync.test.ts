@@ -241,3 +241,76 @@ test('looking again after discovery went quiet reconnects (network switch)', asy
     await Promise.all([A.engine.stop(), B.engine.stop()]);
   }
 });
+
+test('only one trip is active at a time; switching moves syncing to the other trip', async () => {
+  const net = new FakeNetwork();
+  const one = { oneActiveTrip: true };
+  const A = await makeDevice(net, 'A', undefined, undefined, one);
+  const B = await makeDevice(net, 'B', undefined, undefined, one);
+  try {
+    const goa = await A.engine.createAlbum('Goa');
+    const manali = await A.engine.createAlbum('Manali');
+    // Creating a trip makes it the active one.
+    assert.equal(A.engine.activeTripId(), manali);
+    assert.equal(A.engine.isDisconnected(goa), true);
+    assert.equal(A.engine.beaconInputs().length, 1, 'only the active trip broadcasts');
+
+    await B.engine.joinAlbum(await inviteFor(A, goa));
+    await B.engine.joinAlbum(await inviteFor(A, manali));
+    assert.equal(B.engine.activeTripId(), manali, 'joining makes the trip active');
+
+    await A.engine.start();
+    await B.engine.start();
+    await waitFor(() => A.engine.debugSessions().some((s) => s.albumId === manali), 'Manali syncs');
+    assert.ok(A.engine.debugSessions().every((s) => s.albumId === manali), 'Goa does not sync');
+
+    // Both switch to Goa: Manali's connection closes and Goa's opens.
+    await A.engine.setDisconnected(goa, false);
+    await B.engine.setDisconnected(goa, false);
+    assert.equal(A.engine.isDisconnected(manali), true);
+    await waitFor(
+      () => A.engine.debugSessions().some((s) => s.albumId === goa) && A.engine.debugSessions().every((s) => s.albumId === goa),
+      'only Goa syncs after switching',
+    );
+  } finally {
+    await Promise.all([A.engine.stop(), B.engine.stop()]);
+  }
+});
+
+test('upgrading to one active trip keeps the newest connected trip active', async () => {
+  const net = new FakeNetwork();
+  const old = await makeDevice(net, 'Old');
+  const first = await old.engine.createAlbum('First');
+  await sleep(5);
+  const second = await old.engine.createAlbum('Second');
+  assert.equal(old.engine.isDisconnected(first), false, 'without the rule both stay connected');
+  const upgraded = await makeDevice(net, 'Old', old.engine.identity.deviceId, undefined, { oneActiveTrip: true, store: old.store });
+  assert.equal(upgraded.engine.activeTripId(), second);
+  assert.equal(upgraded.engine.isDisconnected(first), true);
+});
+
+test('connecting to an address directly works without discovery, and ignores strangers', async () => {
+  const net = new FakeNetwork();
+  const A = await makeDevice(net, 'A');
+  const B = await makeDevice(net, 'B');
+  const C = await makeDevice(net, 'C');
+  const album = await A.engine.createAlbum('Trip');
+  await B.engine.joinAlbum(await inviteFor(A, album));
+  await C.engine.createAlbum('Someone else’s trip');
+  for (const d of [A, B, C]) (d.engine as unknown as { discovery: { deaf: boolean } }).discovery.deaf = true;
+  try {
+    await Promise.all([A.engine.start(), B.engine.start(), C.engine.start()]);
+    await sleep(400);
+    assert.equal(A.engine.debugSessions().length, 0, 'nobody found by discovery');
+
+    assert.deepEqual(await A.engine.connectToAddress('127.0.0.1', C.engine.debugInfo().port, 3000), [], 'a phone from another trip is not connected');
+    assert.equal(A.engine.connectionIssues().unreachable.length, 0, 'no warnings from troubleshooting dials');
+
+    const found = await A.engine.connectToAddress('127.0.0.1', B.engine.debugInfo().port, 3000);
+    assert.deepEqual(found, [B.engine.identity.deviceId]);
+    await waitFor(() => B.engine.debugSessions().some((s) => s.peerId === A.engine.identity.deviceId), 'B connected to A');
+    assert.ok(A.engine.debugInfo().peers.some((p) => p.deviceId === B.engine.identity.deviceId), 'B is now a known peer');
+  } finally {
+    await Promise.all([A.engine.stop(), B.engine.stop(), C.engine.stop()]);
+  }
+});

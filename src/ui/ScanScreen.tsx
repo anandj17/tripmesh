@@ -36,8 +36,11 @@ export function ScanScreen(props: { engine: SyncEngine; nav: Nav }) {
     try {
       if (trip) {
         const known = !!engine.getAlbum(trip.albumId);
+        const prevActive = engine.activeTripId();
+        const prev = prevActive && prevActive !== trip.albumId ? engine.getAlbum(prevActive)?.name : null;
         const id = await engine.joinAlbum(trip);
-        toast(known ? `You're already in ${trip.name}` : `Joined ${trip.name}`);
+        const paused = prev ? ` “${prev}” is paused.` : '';
+        toast(known ? `${trip.name} is your active trip.${paused}` : `Joined ${trip.name}.${paused}`);
         nav.replace({ name: 'trip', tripId: id });
         return;
       }

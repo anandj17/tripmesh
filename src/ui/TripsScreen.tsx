@@ -21,16 +21,19 @@ export function TripsScreen(props: { engine: SyncEngine; nav: Nav }) {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
-  const trips = engine.getAlbums();
+  // The active trip (the one that syncs) first, then the rest newest first.
+  const activeId = engine.activeTripId();
+  const trips = engine.getAlbums().sort((a, b) => (a.id === activeId ? -1 : b.id === activeId ? 1 : 0));
 
   const create = async () => {
     if (!name.trim()) return;
     setBusy(true);
     try {
+      const prev = activeId ? engine.getAlbum(activeId)?.name : null;
       const id = await engine.createAlbum(name.trim());
       setCreating(false);
       setName('');
-      toast('Trip created');
+      toast(prev ? `Trip created and active. “${prev}” is paused.` : 'Trip created');
       nav.push({ name: 'trip', tripId: id });
     } catch (e) {
       Alert.alert('Could not create the trip', e instanceof Error ? e.message : String(e));
@@ -87,14 +90,15 @@ export function TripsScreen(props: { engine: SyncEngine; nav: Nav }) {
                 <Scrim from={0.05} to={0.55} />
                 <View style={{ position: 'absolute', top: space.md, right: space.md }}>
                   {(() => {
-                    if (engine.isDisconnected(item.id)) return <Chip text="Disconnected" tone="accent" icon="pause-circle-outline" />;
+                    if (engine.isDisconnected(item.id)) return <Chip text="Not active" tone="neutral" icon="pause-circle-outline" />;
                     const pr = engine.getProgress(item.id);
                     if (pr.downloading.length > 0) {
                       const total = Math.max(1, pr.photos - pr.fullSkipped);
                       const pct = Math.floor(((total - pr.fullMissing) / total) * 100);
                       return <Chip text={`Syncing ${pct}%`} tone="primary" icon="sync" />;
                     }
-                    return st.nearby > 0 ? <Chip text={`${st.nearby} nearby`} tone="positive" dot /> : null;
+                    if (st.nearby > 0) return <Chip text={`${st.nearby} nearby`} tone="positive" dot />;
+                    return item.id === activeId ? <Chip text="Active" tone="primary" icon="radio-outline" /> : null;
                   })()}
                 </View>
                 <Text

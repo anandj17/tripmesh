@@ -51,7 +51,7 @@ ALWAYS IN SYNC
 
 YOUR PHONE, YOUR CHOICE
 • Keep only previews of some photos, hide photos, or turn off full-size downloads to save space. Nobody else is affected.
-• Disconnect a trip any time to stop syncing it, and reconnect when you're ready.
+• One trip is active at a time, so only the trip you're on syncs. Switch trips any time; nothing is lost.
 • Leave a trip to delete it from your phone.
 
 PRIVATE BY DESIGN

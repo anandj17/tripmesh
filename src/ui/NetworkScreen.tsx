@@ -147,6 +147,7 @@ export function NetworkScreen(props: { engine: SyncEngine; nav: Nav }) {
               </View>
             </View>
           ) : null}
+          <Button title="Can't connect? Troubleshoot" kind="ghost" icon="construct-outline" onPress={() => nav.push({ name: 'troubleshoot' })} />
         </View>
       </ScrollView>
     </View>

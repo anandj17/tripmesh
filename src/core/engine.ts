@@ -32,6 +32,11 @@ export interface EngineOptions {
   log?: Logger;
   retryMs?: number;
   manifestDebounceMs?: number;
+  /**
+   * Only one trip syncs at a time: making a trip active (creating, joining or reconnecting
+   * it) disconnects every other trip on this phone. Other trips keep their data.
+   */
+  oneActiveTrip?: boolean;
 }
 
 export interface AlbumStatus {
@@ -89,6 +94,8 @@ interface SessionData {
   incoming: Map<string, { seq: number; chunks: Uint8Array[]; size: number }>;
   serveQueue: { kind: FileKind; id: string }[];
   serving: boolean;
+  /** Set for connectToAddress() dials: where we dialed, and who's waiting for the result. */
+  probe?: { host: string; port: number; done: (peerId: string | null) => void };
 }
 
 type Listener = (albumId: string | null) => void;
@@ -105,6 +112,7 @@ export class SyncEngine {
   private log: Logger;
   private retryMs: number;
   private manifestDebounceMs: number;
+  private oneActiveTrip: boolean;
 
   private albums = new Map<string, AlbumRuntime>();
   /** Winning, authenticated session per (peer, album). */
@@ -139,6 +147,7 @@ export class SyncEngine {
     this.log = opts.log ?? (() => {});
     this.retryMs = opts.retryMs ?? 8000;
     this.manifestDebounceMs = opts.manifestDebounceMs ?? 300;
+    this.oneActiveTrip = !!opts.oneActiveTrip;
 
     this.hooks = {
       myId: this.identity.deviceId,
@@ -167,6 +176,14 @@ export class SyncEngine {
   async init(): Promise<void> {
     const states = await this.store.loadAlbums();
     for (const st of states) await this.addRuntime(st);
+    if (this.oneActiveTrip) {
+      // Trips from before the one-active rule: keep the newest connected one active.
+      const connected = states.filter((st) => !st.local?.disconnected).sort((a, b) => b.createdAt - a.createdAt);
+      for (const st of connected.slice(1)) {
+        st.local = { ...st.local, disconnected: true };
+        this.persist(st.id);
+      }
+    }
     for (const st of states) this.profileAt = Math.max(this.profileAt, st.members[this.identity.deviceId]?.profileAt ?? 0);
   }
 
@@ -504,6 +521,7 @@ export class SyncEngine {
       members: {},
     };
     await this.addRuntime(st);
+    this.disconnectOthers(st.id);
     this.touchSelf();
     this.persist(st.id);
     await this.republish();
@@ -512,7 +530,11 @@ export class SyncEngine {
   }
 
   async joinAlbum(inv: Invite): Promise<string> {
-    if (this.albums.has(inv.albumId)) return inv.albumId;
+    if (this.albums.has(inv.albumId)) {
+      // Scanning a trip you already have means you want it syncing.
+      if (this.oneActiveTrip) await this.setDisconnected(inv.albumId, false);
+      return inv.albumId;
+    }
     const st: AlbumState = {
       id: inv.albumId,
       name: inv.name,
@@ -522,6 +544,7 @@ export class SyncEngine {
       members: {},
     };
     await this.addRuntime(st);
+    this.disconnectOthers(st.id);
     this.touchSelf();
     this.persist(st.id);
     await this.republish();
@@ -667,7 +690,77 @@ export class SyncEngine {
    */
   async setDisconnected(albumId: string, disconnected: boolean): Promise<void> {
     const rt = this.requireAlbum(albumId);
-    if (!!rt.state.local?.disconnected === disconnected) return;
+    let changed = this.applyDisconnected(rt, disconnected);
+    if (!disconnected) changed = this.disconnectOthers(albumId) || changed;
+    if (!changed) return;
+    await this.republish();
+    if (!disconnected) for (const p of this.peers.values()) this.connectPeer(p);
+    this.emit(null);
+  }
+
+  /**
+   * Troubleshooting: dials `host:port` directly, once per connected trip, without knowing who
+   * is there (no discovery needed). If it's a member of one of those trips, the connection
+   * is kept and the phone becomes a normal peer at that address. Resolves to the deviceIds
+   * that connected. Failures are not counted as "can't connect" warnings.
+   */
+  async connectToAddress(host: string, port: number, timeoutMs = 8000): Promise<string[]> {
+    if (!this.running) return [];
+    const targets = [...this.albums.values()].filter((rt) => !rt.state.local?.disconnected);
+    const results = await Promise.all(
+      targets.map(async (rt) => {
+        let socket;
+        try {
+          socket = await this.transport.connect({ deviceId: `addr:${host}`, host, port, tags: [rt.info.tag], via: 'tcp' });
+        } catch {
+          return null;
+        }
+        if (!this.running) {
+          socket.close();
+          return null;
+        }
+        return new Promise<string | null>((resolve) => {
+          let settled = false;
+          const done = (peerId: string | null) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve(peerId);
+          };
+          const s = new Session(socket, this.hooks, true, { album: rt.info, peerId: `addr:${host}` });
+          const timer = setTimeout(() => {
+            s.close('no answer');
+            done(null);
+          }, timeoutMs);
+          this.sessionData.set(s, { ...this.newSessionData(null), probe: { host, port, done } });
+          s.start();
+        });
+      }),
+    );
+    const found = [...new Set(results.filter((r): r is string => !!r))];
+    this.log(found.length ? `direct connect to ${host}:${port}: ${found.map((f) => f.slice(0, 6)).join(', ')}` : `direct connect to ${host}:${port}: nobody from our trips`);
+    return found;
+  }
+
+  /** With oneActiveTrip: the trip that syncs (null when every trip is disconnected). */
+  activeTripId(): string | null {
+    const connected = [...this.albums.values()].filter((rt) => !rt.state.local?.disconnected);
+    connected.sort((a, b) => b.state.createdAt - a.state.createdAt);
+    return connected[0]?.state.id ?? null;
+  }
+
+  /** With oneActiveTrip, disconnects every trip except `keepId`. Returns whether any changed. */
+  private disconnectOthers(keepId: string): boolean {
+    if (!this.oneActiveTrip) return false;
+    let changed = false;
+    for (const rt of this.albums.values()) if (rt.state.id !== keepId) changed = this.applyDisconnected(rt, true) || changed;
+    return changed;
+  }
+
+  /** Sets the flag and, when disconnecting, drops the trip's connections. No republish. */
+  private applyDisconnected(rt: AlbumRuntime, disconnected: boolean): boolean {
+    if (!!rt.state.local?.disconnected === disconnected) return false;
+    const albumId = rt.state.id;
     rt.state.local = { ...rt.state.local, disconnected };
     this.persist(albumId);
     if (disconnected) {
@@ -679,14 +772,13 @@ export class SyncEngine {
         if ([...this.peers.values()].some((p) => p.deviceId === id && p.tags.includes(rt.info.tag))) this.dialFailures.delete(k);
       }
     }
-    await this.republish();
-    if (!disconnected) for (const p of this.peers.values()) this.connectPeer(p);
-    this.emit(albumId);
+    return true;
   }
 
   /** Album key + members, for computing Bluetooth beacon codes. */
   beaconInputs(): { albumId: string; name: string; key: Uint8Array; members: Member[]; muted: boolean; createdAt: number }[] {
-    return [...this.albums.values()].map((rt) => ({
+    // Disconnected trips neither broadcast nor watch: the phone isn't syncing them.
+    return [...this.albums.values()].filter((rt) => !rt.state.local?.disconnected).map((rt) => ({
       albumId: rt.state.id,
       name: rt.state.name,
       key: rt.info.key,
@@ -810,6 +902,12 @@ export class SyncEngine {
       this.sessions.set(key, s);
     }
     this.log(`session ${s.label} ready for album ${albumId.slice(0, 6)} with ${s.peerName}`);
+    if (d?.probe && s.peerId) {
+      // A direct-address dial reached a member: remember them like a discovered peer.
+      const tags = [...new Set([...(this.peers.get(peerKey({ deviceId: s.peerId, via: 'tcp' }))?.tags ?? []), s.album!.tag])];
+      this.onPeer({ deviceId: s.peerId, host: d.probe.host, port: d.probe.port, tags, via: 'tcp' });
+      d.probe.done(s.peerId);
+    }
     for (const k of [...this.dialFailures.keys()]) if (k.endsWith(`|${s.peerId}`)) this.dialFailures.delete(k);
     this.versionMismatch.delete(s.peerId!);
 
@@ -847,6 +945,8 @@ export class SyncEngine {
 
   private onSessionClose(s: Session): void {
     const d = this.sessionData.get(s);
+    // A direct-address dial that turned out to duplicate an existing connection still found them.
+    if (d?.probe) d.probe.done(s.closeReason?.startsWith('duplicate connection') && s.peerId && !s.peerId.startsWith('addr:') ? s.peerId : null);
     if (s.peerId && s.closeReason?.startsWith('version mismatch')) {
       const v = Number(/peer v(\d+)/.exec(s.closeReason)?.[1] ?? 0);
       if (!this.versionMismatch.has(s.peerId)) {

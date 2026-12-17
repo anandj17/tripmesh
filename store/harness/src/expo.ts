@@ -1,5 +1,6 @@
 export const NetworkStateType = { WIFI: 'WIFI', CELLULAR: 'CELLULAR', UNKNOWN: 'UNKNOWN' };
 export const getNetworkStateAsync = async () => ({ type: 'WIFI' });
+export const getIpAddressAsync = async () => '192.168.1.42';
 export const addNetworkStateListener = () => ({ remove() {} });
 export const StatusBar = () => null;
 export const useFonts = () => [true, null];

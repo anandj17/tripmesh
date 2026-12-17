@@ -14,6 +14,7 @@ import { SyncProgress } from './SyncProgress';
 import { colors, radius, space, type, ui } from './theme';
 import { TRIP_FEATURES } from './trip/features';
 import { useToast } from './toast';
+import { makeActive, otherActiveName } from './activeTrip';
 
 export function TripScreen(props: { engine: SyncEngine; store: FileStore; tripId: string; tab?: string; nav: Nav }) {
   const { engine, store, tripId, nav } = props;
@@ -29,10 +30,8 @@ export function TripScreen(props: { engine: SyncEngine; store: FileStore; tripId
   // A compact hint only when nobody is connected; otherwise the Connect button is enough.
   const disconnected = engine.isDisconnected(tripId);
   const showHint = !disconnected && !!advice && connectedCount === 0 && issues.length === 0;
-  const reconnect = () => {
-    void engine.setDisconnected(tripId, false);
-    toast('Reconnected. Syncing with your group again.');
-  };
+  const reconnect = () => makeActive(engine, tripId, toast);
+  const otherActive = disconnected ? otherActiveName(engine, tripId) : null;
 
   return (
     <View style={ui.screen}>
@@ -47,7 +46,7 @@ export function TripScreen(props: { engine: SyncEngine; store: FileStore; tripId
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.lg }}>
           <Chip text={status.text} tone={status.tone} icon={status.icon} onPress={() => setConnectOpen(true)} />
           {disconnected ? (
-            <Button title="Reconnect" small icon="refresh" onPress={reconnect} />
+            <Button title="Make active" small icon="play-circle-outline" onPress={reconnect} />
           ) : (
             <Button title="Connect" kind="ghost" small icon="link-outline" onPress={() => setConnectOpen(true)} />
           )}
@@ -58,7 +57,9 @@ export function TripScreen(props: { engine: SyncEngine; store: FileStore; tripId
           >
             <Ionicons name="pause-circle" size={22} color={colors.accent} />
             <Text style={[type.caption, { flex: 1, color: colors.textSoft }]}>
-              You're disconnected from this trip. Nothing syncs until you reconnect; your changes are kept.
+              {otherActive
+                ? `Only one trip syncs at a time, and “${otherActive}” is active now. Make this trip active to sync it; anything you add here is kept.`
+                : 'This trip isn’t syncing. Make it active to sync with your group; anything you add here is kept.'}
             </Text>
           </FadeIn>
         ) : (
@@ -84,6 +85,11 @@ export function TripScreen(props: { engine: SyncEngine; store: FileStore; tripId
               <Ionicons name="chevron-forward" size={18} color="#fff" />
             </PressableScale>
           </FadeIn>
+        ) : null}
+        {!disconnected && connectedCount === 0 && memberCount > 1 ? (
+          <View style={{ paddingHorizontal: space.lg, flexDirection: 'row', justifyContent: 'center' }}>
+            <Button title="Can't see your group? Troubleshoot" kind="ghost" small icon="construct-outline" onPress={() => nav.push({ name: 'troubleshoot', tripId })} />
+          </View>
         ) : null}
         <SyncProgress engine={engine} tripId={tripId} />
         {TRIP_FEATURES.length > 1 ? (

@@ -26,6 +26,7 @@ import { ToastProvider } from './toast';
 import { TripInfoScreen } from './TripInfoScreen';
 import { TripScreen } from './TripScreen';
 import { TripsScreen } from './TripsScreen';
+import { TroubleshootScreen } from './TroubleshootScreen';
 import { ViewerScreen } from './ViewerScreen';
 
 export default function App() {
@@ -159,5 +160,7 @@ function renderRoute(route: Route, { engine, store, background, nearby }: Servic
       return <SettingsScreen engine={engine} nav={nav} background={background} nearby={nearby} />;
     case 'diagnostics':
       return <DiagnosticsScreen engine={engine} onBack={nav.pop} />;
+    case 'troubleshoot':
+      return <TroubleshootScreen engine={engine} nav={nav} tripId={route.tripId} />;
   }
 }

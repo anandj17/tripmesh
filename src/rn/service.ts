@@ -56,6 +56,7 @@ export async function startServices(identity: Identity): Promise<Services> {
     transport: new CompositeTransport(transports, log),
     discovery: new CompositeDiscovery(discoveries, log),
     log,
+    oneActiveTrip: true,
   });
   await engine.init();
   const background = new BackgroundSync(engine);

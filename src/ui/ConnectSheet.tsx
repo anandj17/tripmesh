@@ -10,6 +10,7 @@ import { isOnWifi } from './health';
 import type { Nav } from './nav';
 import { colors, radius, space, type } from './theme';
 import { useToast } from './toast';
+import { makeActive, otherActiveName, pauseTrip } from './activeTrip';
 
 export interface MemberStatus {
   member: Member;
@@ -60,10 +61,11 @@ export function ConnectSheet(props: { engine: SyncEngine; tripId: string; nav: N
   const connectedCount = members.filter((m) => m.via).length;
 
   const setDisconnected = async (on: boolean) => {
-    await engine.setDisconnected(tripId, on);
-    toast(on ? 'Disconnected. This trip stops syncing until you reconnect.' : 'Reconnected. Syncing with your group again.');
-    if (on) props.onClose();
+    if (!on) return makeActive(engine, tripId, toast);
+    await pauseTrip(engine, tripId, toast);
+    props.onClose();
   };
+  const otherActive = disconnected ? otherActiveName(engine, tripId) : null;
 
   const host = async () => {
     setBusy(true);
@@ -105,11 +107,14 @@ export function ConnectSheet(props: { engine: SyncEngine; tripId: string; nav: N
             <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
               <Ionicons name="pause-circle" size={34} color={colors.accent} />
             </View>
-            <Text style={type.heading}>You're disconnected</Text>
+            <Text style={type.heading}>This trip isn't active</Text>
             <Text style={[type.bodySoft, { textAlign: 'center' }]}>
-              This phone isn't syncing this trip with anyone. Anything you add is kept and syncs once you reconnect.
+              {otherActive
+                ? `Only one trip syncs at a time, and “${otherActive}” is active now. Making this trip active pauses it.`
+                : 'Only one trip syncs at a time. Make this one active to sync it with your group.'}{' '}
+              Anything you add here is kept.
             </Text>
-            <Button title="Reconnect" icon="refresh" onPress={() => void setDisconnected(false)} style={{ alignSelf: 'stretch' }} />
+            <Button title="Make active" icon="play-circle-outline" onPress={() => void setDisconnected(false)} style={{ alignSelf: 'stretch' }} />
           </View>
         ) : hosting ? (
           <View style={{ alignItems: 'center', gap: space.md }}>
@@ -166,22 +171,31 @@ export function ConnectSheet(props: { engine: SyncEngine; tripId: string; nav: N
 
         {!disconnected ? (
           <Button
-            title={connectedCount > 0 ? `Disconnect from ${connectedCount === 1 ? '1 person' : `${connectedCount} people`}` : 'Disconnect this trip'}
+            title={connectedCount > 0 ? `Pause and disconnect from ${connectedCount === 1 ? '1 person' : `${connectedCount} people`}` : 'Pause this trip'}
             kind="danger"
             icon="pause-circle-outline"
             onPress={() =>
               Alert.alert(
-                'Disconnect this trip?',
-                'This phone stops syncing this trip with everyone until you tap Reconnect. Nothing is deleted.',
+                'Pause this trip?',
+                'This phone stops syncing it with everyone, and no trip syncs until you make one active. Nothing is deleted.',
                 [
                   { text: 'Cancel', style: 'cancel' },
-                  { text: 'Disconnect', style: 'destructive', onPress: () => void setDisconnected(true) },
+                  { text: 'Pause', style: 'destructive', onPress: () => void setDisconnected(true) },
                 ],
               )
             }
           />
         ) : null}
 
+        <Button
+          title="Can't connect? Troubleshoot"
+          kind="secondary"
+          icon="construct-outline"
+          onPress={() => {
+            props.onClose();
+            nav.push({ name: 'troubleshoot', tripId });
+          }}
+        />
         <Button
           title="More network options"
           kind="ghost"

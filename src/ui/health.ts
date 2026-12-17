@@ -164,7 +164,7 @@ export function useHealth(engine: SyncEngine, tripId?: string): { issues: Issue[
 
 function tripStatus(engine: SyncEngine, tripId: string): Status {
   if (!engine.isRunning) return { text: 'Paused', tone: 'neutral', icon: 'pause' };
-  if (engine.isDisconnected(tripId)) return { text: 'Disconnected', tone: 'accent', icon: 'pause-circle-outline' };
+  if (engine.isDisconnected(tripId)) return { text: 'Not active', tone: 'neutral', icon: 'pause-circle-outline' };
   const { nearby, syncing } = engine.getStatus(tripId);
   if (nearby > 0) {
     return syncing

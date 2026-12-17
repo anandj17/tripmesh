@@ -11,6 +11,7 @@ import type { Nav } from './nav';
 import { colors, radius, space, type, ui } from './theme';
 import { EXPENSES_LIVE } from './trip/features';
 import { useToast } from './toast';
+import { makeActive, otherActiveName, pauseTrip } from './activeTrip';
 import { useEngineVersion } from './useEngine';
 
 export function TripInfoScreen(props: { engine: SyncEngine; tripId: string; nav: Nav }) {
@@ -89,14 +90,20 @@ export function TripInfoScreen(props: { engine: SyncEngine; tripId: string; nav:
           <View style={[ui.card, { padding: 0, marginHorizontal: space.lg, overflow: 'hidden' }]}>
             <ListRow
               icon={disconnected ? 'pause-circle-outline' : 'sync-outline'}
-              title="Sync with the group"
-              subtitle={disconnected ? "Disconnected: nothing syncs until you turn this back on" : 'Turn off to disconnect this trip from everyone'}
+              title="Active trip"
+              subtitle={
+                !disconnected
+                  ? 'This trip syncs with your group. Only one trip is active at a time.'
+                  : otherActiveName(engine, tripId)
+                    ? `“${otherActiveName(engine, tripId)}” is active. Turn on to switch to this trip.`
+                    : 'Turn on to sync this trip with your group.'
+              }
               right={
                 <Switch
                   value={!disconnected}
                   onValueChange={(on) => {
-                    void engine.setDisconnected(tripId, !on);
-                    toast(on ? 'Reconnected. Syncing with your group again.' : 'Disconnected. This trip stops syncing until you reconnect.');
+                    if (on) makeActive(engine, tripId, toast);
+                    else void pauseTrip(engine, tripId, toast);
                   }}
                   trackColor={{ true: colors.primaryBright, false: colors.surfaceAlt }}
                   thumbColor="#fff"
@@ -130,13 +137,12 @@ export function TripInfoScreen(props: { engine: SyncEngine; tripId: string; nav:
         <View style={{ paddingHorizontal: space.lg, gap: space.sm }}>
           <Button title="Invite people" icon="person-add-outline" onPress={() => nav.push({ name: 'invite', tripId })} />
           <Button
-            title={disconnected ? 'Reconnect' : 'Connect'}
+            title={disconnected ? 'Make active' : 'Connect'}
             kind="secondary"
-            icon={disconnected ? 'refresh' : 'link-outline'}
+            icon={disconnected ? 'play-circle-outline' : 'link-outline'}
             onPress={() => {
               if (!disconnected) return setConnectOpen(true);
-              void engine.setDisconnected(tripId, false);
-              toast('Reconnected. Syncing with your group again.');
+              makeActive(engine, tripId, toast);
             }}
           />
         </View>

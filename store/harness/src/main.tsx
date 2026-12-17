@@ -32,6 +32,7 @@ import { offlineNetwork } from '../../../src/rn/offlineNetwork';
 import { sceneFor, SCENES } from '../../../src/ui/art/Scenes';
 import { InviteScreen } from '../../../src/ui/InviteScreen';
 import { NetworkScreen } from '../../../src/ui/NetworkScreen';
+import { TroubleshootScreen } from '../../../src/ui/TroubleshootScreen';
 import { OnboardingScreen } from '../../../src/ui/OnboardingScreen';
 import { colors } from '../../../src/ui/theme';
 import { ToastProvider } from '../../../src/ui/toast';
@@ -118,6 +119,7 @@ async function main() {
     : screen === 'info' ? <TripInfoScreen engine={engine} tripId={goa} nav={nav} />
     : screen === 'invite' ? <InviteScreen engine={engine} tripId={goa} nav={nav} />
     : screen === 'network' ? <NetworkScreen engine={engine} nav={nav} />
+    : screen === 'troubleshoot' ? <TroubleshootScreen engine={engine} nav={nav} tripId={goa} />
     : null;
 
   createRoot(document.getElementById('root')!).render(

@@ -13,7 +13,8 @@ export type Route =
   | { name: 'storage' }
   | { name: 'network' }
   | { name: 'settings' }
-  | { name: 'diagnostics' };
+  | { name: 'diagnostics' }
+  | { name: 'troubleshoot'; tripId?: string };
 
 export interface Nav {
   push(r: Route): void;

@@ -272,10 +272,12 @@ export async function makeDevice(
   name: string,
   deviceId?: string,
   platform?: 'ios' | 'android',
+  extra: { oneActiveTrip?: boolean; store?: MemoryStore } = {},
 ): Promise<Device> {
-  const store = new MemoryStore();
+  const store = extra.store ?? new MemoryStore();
   const id = deviceId ?? `${(++counter).toString(16).padStart(2, '0')}${randomBytes(15).toString('hex')}`;
   const engine = new SyncEngine({
+    oneActiveTrip: extra.oneActiveTrip,
     identity: { deviceId: id, name, platform },
     store,
     transport: new NodeTransport(),
