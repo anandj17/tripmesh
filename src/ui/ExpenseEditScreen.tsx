@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { amountToInput, ExpenseData, parseAmount, splitEqual, SyncEngine } from '../core';
+import { amountToInput, ExpenseData, FULL_PERCENT, parseAmount, parsePercent, percentToInput, splitByPercent, splitEqual, SyncEngine } from '../core';
 import { defaultCurrency, rememberCurrency } from '../rn/prefs';
 import { Avatar, Banner, Button, Checkbox, Chip, Field, Header, Section, Segmented, Sheet } from './components';
 import { money } from './format';
@@ -35,13 +35,21 @@ export function ExpenseEditScreen(props: { engine: SyncEngine; tripId: string; e
   const [currency, setCurrency] = useState(existing?.currency ?? defaultCurrency());
   const [title, setTitle] = useState(existing?.title ?? '');
   const [paidBy, setPaidBy] = useState(existing?.paidBy ?? me);
-  const [mode, setMode] = useState<'equal' | 'exact'>(existing?.splitMode ?? 'equal');
+  type Mode = 'equal' | 'exact' | 'percent';
+  const initialMode: Mode =
+    existing?.splitMode === 'exact' || (existing?.splitMode === 'percent' && existing.percents) ? existing.splitMode : 'equal';
+  const [mode, setMode] = useState<Mode>(initialMode);
   const [included, setIncluded] = useState<Set<string>>(
     new Set(existing && existing.splitMode === 'equal' ? Object.keys(existing.split) : people.map((p) => p.id)),
   );
   const [exact, setExact] = useState<Record<string, string>>(() =>
     existing && existing.splitMode === 'exact'
       ? Object.fromEntries(Object.entries(existing.split).map(([id, v]) => [id, v ? amountToInput(v) : '']))
+      : {},
+  );
+  const [percentText, setPercentText] = useState<Record<string, string>>(() =>
+    existing?.splitMode === 'percent' && existing.percents
+      ? Object.fromEntries(Object.entries(existing.percents).map(([id, bp]) => [id, bp ? percentToInput(bp) : '']))
       : {},
   );
   const [pickCurrency, setPickCurrency] = useState(false);
@@ -54,6 +62,17 @@ export function ExpenseEditScreen(props: { engine: SyncEngine; tripId: string; e
   const exactBad = people.filter((p) => exactParsed[p.id] === null).map((p) => p.id);
   const exactSum = Object.values(exactParsed).reduce<number>((a, b) => a + (b ?? 0), 0);
   const remaining = (amount ?? 0) - exactSum;
+  const percentParsed = Object.fromEntries(people.map((p) => [p.id, percentText[p.id]?.trim() ? parsePercent(percentText[p.id]) : 0]));
+  const percentBad = people.filter((p) => percentParsed[p.id] === null).map((p) => p.id);
+  const percentSum = Object.values(percentParsed).reduce<number>((a, b) => a + (b ?? 0), 0);
+  const percentLeft = FULL_PERCENT - percentSum;
+  const percentClean = Object.fromEntries(Object.entries(percentParsed).filter(([, v]) => (v ?? 0) > 0) as [string, number][]);
+  const percentShares = amount && percentLeft === 0 && !percentBad.length ? splitByPercent(amount, percentClean) : {};
+  /** Fill everyone's percentage in evenly (the first people get the odd 0.01%s). */
+  const percentEvenly = () => {
+    const ids = people.map((p) => p.id);
+    setPercentText(Object.fromEntries(Object.entries(splitEqual(FULL_PERCENT, ids)).map(([id, bp]) => [id, percentToInput(bp)])));
+  };
 
   const errors = {
     amount: !amountText.trim() ? 'Enter an amount' : amount === null || amount === 0 ? 'Enter a valid amount, like 250 or 99.50' : null,
@@ -63,7 +82,15 @@ export function ExpenseEditScreen(props: { engine: SyncEngine; tripId: string; e
         ? order.length === 0
           ? 'Pick at least one person to split with'
           : null
-        : exactBad.length
+        : mode === 'percent'
+          ? percentBad.length
+            ? 'Percentages must be numbers from 0 to 100'
+            : percentLeft !== 0
+              ? percentLeft > 0
+                ? `${percentToInput(percentLeft)}% left to assign`
+                : `${percentToInput(-percentLeft)}% too much assigned`
+              : null
+          : exactBad.length
           ? 'Some amounts are not valid numbers'
           : amount && remaining !== 0
             ? remaining > 0
@@ -81,7 +108,9 @@ export function ExpenseEditScreen(props: { engine: SyncEngine; tripId: string; e
     const split =
       mode === 'equal'
         ? equalShares
-        : Object.fromEntries(Object.entries(exactParsed).filter(([, v]) => (v ?? 0) > 0) as [string, number][]);
+        : mode === 'percent'
+          ? percentShares
+          : Object.fromEntries(Object.entries(exactParsed).filter(([, v]) => (v ?? 0) > 0) as [string, number][]);
     const data: ExpenseData = {
       title: title.trim().slice(0, 200),
       amount,
@@ -89,6 +118,7 @@ export function ExpenseEditScreen(props: { engine: SyncEngine; tripId: string; e
       paidBy,
       split,
       splitMode: mode,
+      ...(mode === 'percent' ? { percents: percentClean } : {}),
       date: existing?.date ?? Date.now(),
     };
     try {
@@ -148,7 +178,8 @@ export function ExpenseEditScreen(props: { engine: SyncEngine; tripId: string; e
             <Segmented
               options={[
                 { value: 'equal', label: 'Equally' },
-                { value: 'exact', label: 'Exact amounts' },
+                { value: 'exact', label: 'Exact' },
+                { value: 'percent', label: 'Percent' },
               ]}
               value={mode}
               onChange={setMode}
@@ -176,6 +207,27 @@ export function ExpenseEditScreen(props: { engine: SyncEngine; tripId: string; e
                       {included.has(p.id) && amount ? money(equalShares[p.id] ?? 0, currency) : '—'}
                     </Text>
                   </Pressable>
+                ) : mode === 'percent' ? (
+                  <>
+                    <Avatar id={p.id} name={p.name} size={32} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={type.body} numberOfLines={1}>
+                        {p.name}
+                      </Text>
+                      {percentShares[p.id] ? <Text style={type.caption}>{money(percentShares[p.id], currency)}</Text> : null}
+                    </View>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <TextInput
+                        value={percentText[p.id] ?? ''}
+                        onChangeText={(t) => setPercentText({ ...percentText, [p.id]: t })}
+                        placeholder="0"
+                        placeholderTextColor={colors.faint}
+                        keyboardType="decimal-pad"
+                        style={[ui.input, { width: 90, textAlign: 'right', paddingVertical: 8 }, percentBad.includes(p.id) && { borderColor: colors.negative }]}
+                      />
+                      <Text style={type.bodySoft}>%</Text>
+                    </View>
+                  </>
                 ) : (
                   <>
                     <Avatar id={p.id} name={p.name} size={32} />
@@ -200,7 +252,15 @@ export function ExpenseEditScreen(props: { engine: SyncEngine; tripId: string; e
               {remaining === 0 ? 'Adds up to the total' : remaining > 0 ? `${money(remaining, currency)} left to assign` : `${money(-remaining, currency)} too much`}
             </Text>
           ) : null}
-          {showErrors && errors.split && !(mode === 'exact' && amount && !exactBad.length) ? (
+          {mode === 'percent' ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.lg }}>
+              <Text style={{ fontSize: 14, fontWeight: '600', color: percentLeft === 0 ? colors.positive : colors.warning }}>
+                {percentLeft === 0 ? 'Adds up to 100%' : percentLeft > 0 ? `${percentToInput(percentLeft)}% left` : `${percentToInput(-percentLeft)}% too much`}
+              </Text>
+              <Button title="Split evenly" kind="ghost" small onPress={percentEvenly} />
+            </View>
+          ) : null}
+          {showErrors && errors.split && !(mode === 'exact' && amount && !exactBad.length) && !(mode === 'percent' && !percentBad.length) ? (
             <Banner tone="negative" title={errors.split} style={{ marginHorizontal: space.lg }} />
           ) : null}
         </Section>

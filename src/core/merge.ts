@@ -137,7 +137,14 @@ export function isValidExpense(e: ExpenseData | undefined): boolean {
   if (typeof e.title !== 'string' || e.title.length > 200) return false;
   if (!isMoney(e.amount) || e.amount === 0 || !isCurrency(e.currency)) return false;
   if (typeof e.paidBy !== 'string' || typeof e.date !== 'number') return false;
-  if (e.splitMode !== 'equal' && e.splitMode !== 'exact') return false;
+  // Unknown split modes (from newer versions) are fine: balances only use the shares.
+  if (typeof e.splitMode !== 'string' || e.splitMode.length > 16) return false;
+  if (e.percents !== undefined) {
+    if (!e.percents || typeof e.percents !== 'object') return false;
+    const bps = Object.values(e.percents);
+    if (bps.length > 100 || !bps.every((v) => Number.isSafeInteger(v) && v >= 0)) return false;
+    if (bps.reduce((a, b) => a + b, 0) !== 10000) return false;
+  }
   if (!e.split || typeof e.split !== 'object') return false;
   const shares = Object.values(e.split);
   if (shares.length === 0 || shares.length > 100 || !shares.every(isMoney)) return false;

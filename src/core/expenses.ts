@@ -19,6 +19,51 @@ export function splitEqual(amount: number, participants: string[]): Record<strin
   return out;
 }
 
+/** Percentages are stored as integer basis points: 100% = 10000. */
+export const FULL_PERCENT = 10000;
+
+/**
+ * Splits an amount by percentages (basis points that sum to FULL_PERCENT). Each person gets
+ * the floor of their exact share; the leftover minor units go one each to those with the
+ * biggest fractional remainders (ties: biggest percentage, then id), so shares add up exactly
+ * and every phone computes the same split.
+ */
+export function splitByPercent(amount: number, percents: Record<string, number>): Record<string, number> {
+  const entries = Object.entries(percents).filter(([, bp]) => bp > 0);
+  const total = entries.reduce((a, [, bp]) => a + bp, 0);
+  if (total === 0) return {};
+  const parts = entries.map(([id, bp]) => {
+    const exact = amount * bp;
+    return { id, bp, share: Math.floor(exact / total), rem: exact % total };
+  });
+  let rest = amount - parts.reduce((a, p) => a + p.share, 0);
+  const byRemainder = [...parts].sort((a, b) => b.rem - a.rem || b.bp - a.bp || (a.id < b.id ? -1 : 1));
+  for (const p of byRemainder) {
+    if (rest <= 0) break;
+    p.share++;
+    rest--;
+  }
+  const out: Record<string, number> = {};
+  for (const p of parts) if (p.share > 0) out[p.id] = p.share;
+  return out;
+}
+
+/** Parses "33.33" or "50" into basis points (0..FULL_PERCENT). Returns null if invalid. */
+export function parsePercent(text: string): number | null {
+  const t = text.replace(/[\s%]/g, '');
+  if (!/^\d{1,3}(\.\d{0,2})?$/.test(t)) return null;
+  const [whole, frac = ''] = t.split('.');
+  const v = Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+  return v <= FULL_PERCENT ? v : null;
+}
+
+/** Basis points -> "33.33" / "50", for editing and display. */
+export function percentToInput(bp: number): string {
+  const whole = Math.floor(bp / 100);
+  const frac = bp % 100;
+  return frac === 0 ? String(whole) : `${whole}.${String(frac).padStart(2, '0').replace(/0$/, '')}`;
+}
+
 /** currency -> deviceId -> net (positive: is owed money; negative: owes money). */
 export type Balances = Record<string, Record<string, number>>;
 
@@ -81,6 +126,45 @@ export function suggestTransfers(balances: Balances): Transfer[] {
     }
   }
   return out;
+}
+
+/**
+ * Who owes whom without simplifying: each person in an expense owes the payer their share,
+ * and each recorded payment pays down what the payer owed the receiver. Debts between the
+ * same two people (same currency) are netted, so at most one transfer per pair.
+ * Every person's net comes out the same as with suggestTransfers; there are just more payments.
+ */
+export function pairwiseDebts(records: Iterable<TripRecord>): Transfer[] {
+  // currency -> "a\u0000b" (a < b) -> amount b owes a (negative: a owes b)
+  const pairs: Record<string, Record<string, number>> = {};
+  const owe = (cur: string, debtor: string, creditor: string, v: number) => {
+    if (debtor === creditor || v === 0) return;
+    const m = (pairs[cur] ??= {});
+    const [a, b, sign] = debtor < creditor ? [debtor, creditor, -1] : [creditor, debtor, 1];
+    const k = `${a}\u0000${b}`;
+    m[k] = (m[k] ?? 0) + sign * v;
+  };
+  for (const r of records) {
+    if (r.deleted) continue;
+    if (recordKind(r) === 'expense' && r.expense) {
+      const e = r.expense;
+      for (const [who, share] of Object.entries(e.split)) owe(e.currency, who, e.paidBy, share);
+    } else if (recordKind(r) === 'settlement' && r.settlement) {
+      const s = r.settlement;
+      // from paid to: from's debt to to shrinks (or to now owes from).
+      owe(s.currency, s.to, s.from, s.amount);
+    }
+  }
+  const out: Transfer[] = [];
+  for (const currency of Object.keys(pairs).sort()) {
+    for (const k of Object.keys(pairs[currency]).sort()) {
+      const v = pairs[currency][k];
+      if (v === 0) continue;
+      const [a, b] = k.split('\u0000');
+      out.push(v > 0 ? { from: b, to: a, amount: v, currency } : { from: a, to: b, amount: -v, currency });
+    }
+  }
+  return out.sort((x, y) => (x.currency < y.currency ? -1 : x.currency > y.currency ? 1 : y.amount - x.amount));
 }
 
 /** What one person owes/is owed per currency (non-zero only). */

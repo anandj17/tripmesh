@@ -19,6 +19,8 @@ interface Prefs {
   lastNet?: string;
   /** Videos this phone adds: shrunk to 720p (default) or sent as they are. */
   videoQuality?: VideoQuality;
+  /** Settle up: suggest the fewest payments (default) or show who owes whom directly. */
+  simplifyDebts?: boolean;
 }
 
 export type VideoQuality = 'compressed' | 'original';
@@ -71,6 +73,14 @@ export function defaultCurrency(): string {
 
 export function rememberCurrency(currency: string): void {
   save({ ...load(), currency });
+}
+
+export function getSimplifyDebts(): boolean {
+  return load().simplifyDebts ?? true;
+}
+
+export function setSimplifyDebts(on: boolean): void {
+  save({ ...load(), simplifyDebts: on });
 }
 
 /**

@@ -13,7 +13,12 @@ import {
   ExpenseData,
   FRAME_PLAIN,
   FrameDecoder,
+  isValidExpense,
+  pairwiseDebts,
   parseAmount,
+  parsePercent,
+  percentToInput,
+  splitByPercent,
   PROTOCOL_VERSION,
   randomBytes,
   splitEqual,
@@ -38,6 +43,74 @@ test('equal split hands out leftover cents so shares add up', () => {
   assert.deepEqual(splitEqual(5, ['a', 'b']), { a: 3, b: 2 });
   assert.deepEqual(splitEqual(900, ['a', 'a', 'b']), { a: 450, b: 450 }, 'duplicates ignored');
   assert.deepEqual(splitEqual(100, []), {});
+});
+
+test('percent split adds up exactly and is deterministic', () => {
+  assert.deepEqual(splitByPercent(1000, { a: 5000, b: 3000, c: 2000 }), { a: 500, b: 300, c: 200 });
+  // 100 split in thirds: 33.34 / 33.33 / 33.33 -> leftover cent to the biggest remainder.
+  assert.deepEqual(splitByPercent(100, { a: 3333, b: 3334, c: 3333 }), { a: 33, b: 34, c: 33 });
+  const odd = splitByPercent(99999, { x: 3333, y: 3333, z: 3334 });
+  assert.equal(Object.values(odd).reduce((a, b) => a + b, 0), 99999);
+  assert.deepEqual(splitByPercent(1, { a: 5000, b: 5000 }), { a: 1 }, 'tie: by id; zero shares dropped');
+  assert.deepEqual(splitByPercent(500, { a: 10000, b: 0 }), { a: 500 });
+  assert.deepEqual(splitByPercent(500, {}), {});
+});
+
+test('parsePercent / percentToInput', () => {
+  assert.equal(parsePercent('50'), 5000);
+  assert.equal(parsePercent('33.33'), 3333);
+  assert.equal(parsePercent('12.5 %'), 1250);
+  assert.equal(parsePercent('100'), 10000);
+  assert.equal(parsePercent('100.01'), null);
+  assert.equal(parsePercent('abc'), null);
+  assert.equal(parsePercent('1.234'), null);
+  assert.equal(percentToInput(5000), '50');
+  assert.equal(percentToInput(3333), '33.33');
+  assert.equal(percentToInput(1250), '12.5');
+  assert.equal(percentToInput(1205), '12.05');
+});
+
+test('percent expenses validate; unknown split modes are kept', () => {
+  const base: ExpenseData = { title: 't', amount: 1000, currency: 'INR', paidBy: 'a', split: { a: 600, b: 400 }, splitMode: 'percent', percents: { a: 6000, b: 4000 }, date: 0 };
+  assert.ok(isValidExpense(base));
+  assert.ok(!isValidExpense({ ...base, percents: { a: 6000, b: 3000 } }), 'percents must total 100%');
+  assert.ok(!isValidExpense({ ...base, percents: { a: 6000.5, b: 3999.5 } }));
+  assert.ok(isValidExpense({ ...base, splitMode: 'shares' as ExpenseData['splitMode'], percents: undefined }));
+  assert.ok(!isValidExpense({ ...base, split: { a: 600, b: 300 } }), 'shares must still add up');
+});
+
+test('pairwise debts: no simplifying, same net as simplified', () => {
+  // A paid for B, B paid for C: simplified is C -> A, direct is B -> A and C -> B.
+  const recs: TripRecord[] = [exp('A', 1000, { B: 1000 }), exp('B', 1000, { C: 1000 })];
+  assert.deepEqual(suggestTransfers(computeBalances(recs)), [{ from: 'C', to: 'A', amount: 1000, currency: 'INR' }]);
+  assert.deepEqual(pairwiseDebts(recs), [
+    { from: 'B', to: 'A', amount: 1000, currency: 'INR' },
+    { from: 'C', to: 'B', amount: 1000, currency: 'INR' },
+  ]);
+
+  // Debts both ways between two people net out; payer's own share is ignored.
+  const both = [exp('A', 900, splitEqual(900, ['A', 'B', 'C'])), exp('B', 600, splitEqual(600, ['A', 'B']))];
+  // B owes A 300 and A owes B 300: they cancel.
+  assert.deepEqual(pairwiseDebts(both), [{ from: 'C', to: 'A', amount: 300, currency: 'INR' }]);
+
+  // A payment pays down the pair's debt; overpaying flips it.
+  const settle = (from: string, to: string, amount: number): TripRecord => ({
+    ...exp(from, 1, { [from]: 1 }),
+    kind: 'settlement',
+    expense: undefined,
+    settlement: { from, to, amount, currency: 'INR', date: 0 },
+  });
+  assert.deepEqual(pairwiseDebts([...recs, settle('B', 'A', 400)]), [
+    { from: 'C', to: 'B', amount: 1000, currency: 'INR' },
+    { from: 'B', to: 'A', amount: 600, currency: 'INR' },
+  ]);
+  assert.deepEqual(pairwiseDebts([exp('A', 1000, { B: 1000 }), settle('B', 'A', 1200)]), [{ from: 'A', to: 'B', amount: 200, currency: 'INR' }]);
+
+  // Following the direct payments settles everyone, per currency.
+  const multi = [...recs, exp('C', 500, { A: 250, C: 250 }, 'USD')];
+  const after = [...multi, ...pairwiseDebts(multi).map((t) => ({ ...settle(t.from, t.to, t.amount), settlement: { ...t, date: 0 } }))];
+  assert.deepEqual(computeBalances(after), {});
+  assert.deepEqual(pairwiseDebts(after), []);
 });
 
 test('balances, settle-up suggestions and settlements', () => {
