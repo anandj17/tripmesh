@@ -3,7 +3,7 @@ import type { SyncEngine } from '../../core';
 import type { FileStore } from '../../rn/fileStore';
 import type { IconName } from '../components';
 import type { Nav } from '../nav';
-import { ExpensesComingSoon } from './ExpensesComingSoon';
+import { ExpensesTab } from './ExpensesTab';
 import { PhotosTab } from './PhotosTab';
 import { GamesTab } from '../games/GamesTab';
 
@@ -29,12 +29,11 @@ export interface TripFeature {
  *  2. write a tab component here and register it below.
  * Phones on older versions keep and relay the new records without showing them.
  */
-/** Expenses are shown as "coming soon" for now; flip to true together with the tab above. */
-export const EXPENSES_LIVE = false;
+/** Expenses are live. To hide them again: set false and use ExpensesComingSoon as the tab below. */
+export const EXPENSES_LIVE = true;
 
 export const TRIP_FEATURES: TripFeature[] = [
   { key: 'photos', title: 'Photos', icon: 'images-outline', Component: PhotosTab },
-  // Coming soon: swap ExpensesComingSoon for ExpensesTab (and drop the badge) to launch.
-  { key: 'expenses', title: 'Expenses', icon: 'wallet-outline', badge: 'SOON', Component: ExpensesComingSoon },
+  { key: 'expenses', title: 'Expenses', icon: 'wallet-outline', Component: ExpensesTab },
   { key: 'games', title: 'Games', icon: 'game-controller-outline', Component: GamesTab },
 ];

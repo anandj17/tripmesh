@@ -1,6 +1,6 @@
 import React from 'react';
 import { Alert, ScrollView, Text, View } from 'react-native';
-import { recordKind, SyncEngine } from '../core';
+import { percentToInput, recordKind, SyncEngine } from '../core';
 import { Avatar, Button, Divider, EmptyState, Header, ListRow, Section } from './components';
 import { money, shortDate } from './format';
 import type { Nav } from './nav';
@@ -82,7 +82,11 @@ export function ExpenseScreen(props: { engine: SyncEngine; tripId: string; expen
             {name(e.paidBy)} paid · {shortDate(e.date)}
           </Text>
         </View>
-        <Section title={e.splitMode === 'equal' ? `Split equally between ${shares.length}` : 'Split by exact amounts'}>
+        <Section
+          title={
+            e.splitMode === 'equal' ? `Split equally between ${shares.length}` : e.splitMode === 'percent' ? 'Split by percentage' : 'Split by exact amounts'
+          }
+        >
           <View>
             {shares.map(([id, share], i) => (
               <React.Fragment key={id}>
@@ -90,7 +94,10 @@ export function ExpenseScreen(props: { engine: SyncEngine; tripId: string; expen
                 <ListRow
                   left={<Avatar id={id} name={engine.memberName(tripId, id)} size={32} />}
                   title={name(id)}
-                  subtitle={id === e.paidBy ? `paid ${money(e.amount, e.currency)}` : `owes ${name(e.paidBy).replace(/^You$/, 'you')}`}
+                  subtitle={
+                    (e.splitMode === 'percent' && e.percents?.[id] ? `${percentToInput(e.percents[id])}% · ` : '') +
+                    (id === e.paidBy ? `paid ${money(e.amount, e.currency)}` : `owes ${name(e.paidBy).replace(/^You$/, 'you')}`)
+                  }
                   right={<Text style={[type.body, { fontWeight: '600' }]}>{money(share, e.currency)}</Text>}
                 />
               </React.Fragment>

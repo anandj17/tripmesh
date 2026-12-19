@@ -15,7 +15,9 @@ export interface ExpenseData {
   paidBy: string;
   /** deviceId -> share in minor units; shares sum to amount */
   split: Record<string, number>;
-  splitMode: 'equal' | 'exact';
+  splitMode: 'equal' | 'exact' | 'percent';
+  /** splitMode 'percent': deviceId -> basis points (100% = 10000), summing to 10000; kept so edits show what was typed */
+  percents?: Record<string, number>;
   /** when it happened (ms) */
   date: number;
   /** id of the expense this one edits (that one is tombstoned) */
