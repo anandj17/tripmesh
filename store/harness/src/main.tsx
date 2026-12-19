@@ -1,5 +1,5 @@
 // Renders one real TripMesh screen with sample data. URL params:
-//   screen = onboarding | trips | trip | info | invite | network
+//   screen = onboarding | trips | trip | info | invite | network | expenses | split | settle | games
 //   os     = ios | android   (platform labels and advice follow it)
 //   w, h   = viewport in CSS px (default 390×844)
 import React from 'react';
@@ -26,12 +26,15 @@ A.timing = settle;
 A.spring = settle;
 A.loop = (): Anim => ({ start() {}, stop() {}, reset() {} });
 
-import { SyncEngine } from '../../../src/core';
+import { splitByPercent, splitEqual, SyncEngine } from '../../../src/core';
+import type { ExpenseData } from '../../../src/core';
 import type { AlbumState, Store } from '../../../src/core';
 import { offlineNetwork } from '../../../src/rn/offlineNetwork';
 import { sceneFor, SCENES } from '../../../src/ui/art/Scenes';
 import { InviteScreen } from '../../../src/ui/InviteScreen';
+import { ExpenseEditScreen } from '../../../src/ui/ExpenseEditScreen';
 import { NetworkScreen } from '../../../src/ui/NetworkScreen';
+import { SettleUpScreen } from '../../../src/ui/SettleUpScreen';
 import { TroubleshootScreen } from '../../../src/ui/TroubleshootScreen';
 import { OnboardingScreen } from '../../../src/ui/OnboardingScreen';
 import { colors } from '../../../src/ui/theme';
@@ -99,6 +102,20 @@ async function main() {
     }
   }
   const goa = ids[0];
+
+  // Goa's books: equal, exact and percent splits, and one payment back.
+  const ME = 'me000000';
+  const everyone = [ME, ...FRIENDS.map((f) => f.deviceId)];
+  const day = 86_400_000;
+  const spend = (title: string, rupees: number, paidBy: string, daysAgo: number, how: Pick<ExpenseData, 'split' | 'splitMode' | 'percents'>) =>
+    engine.addRecord(goa, 'expense', { title, amount: rupees * 100, currency: 'INR', paidBy, date: Date.now() - daysAgo * day, ...how } satisfies ExpenseData);
+  const villa = { [ME]: 2000, f1: 2000, f2: 2000, f3: 1500, f4: 1500, f5: 1000 };
+  const villaId = spend('Villa in Anjuna, 3 nights', 18000, 'f2', 3, { split: splitByPercent(1_800_000, villa), splitMode: 'percent', percents: villa });
+  spend('Scooters and fuel', 7200, 'f1', 3, { split: splitEqual(720_000, everyone), splitMode: 'equal' });
+  spend('Parasailing at Calangute', 6000, 'f3', 2, { split: { [ME]: 200_000, f1: 200_000, f3: 200_000 }, splitMode: 'exact' });
+  spend('Beach shack dinner', 9600, ME, 1, { split: splitEqual(960_000, everyone), splitMode: 'equal' });
+  spend('Sunset cruise tickets', 2400, ME, 0, { split: splitEqual(240_000, [ME, 'f2', 'f4', 'f5']), splitMode: 'equal' });
+  engine.addRecord(goa, 'settlement', { from: 'f5', to: 'f2', amount: 200_000, currency: 'INR', date: Date.now() - 1 * day });
   // Pretend three friends are nearby on the first trip and one on the second.
   engine.getStatus = (id: string) => ({ nearby: id === goa ? 3 : id === ids[1] ? 1 : 0, syncing: false });
   engine.debugSessions = () =>
@@ -119,6 +136,10 @@ async function main() {
     : screen === 'info' ? <TripInfoScreen engine={engine} tripId={goa} nav={nav} />
     : screen === 'invite' ? <InviteScreen engine={engine} tripId={goa} nav={nav} />
     : screen === 'network' ? <NetworkScreen engine={engine} nav={nav} />
+    : screen === 'expenses' ? <TripScreen engine={engine} store={fileStore} tripId={goa} tab="expenses" nav={nav} />
+    : screen === 'split' ? <ExpenseEditScreen engine={engine} tripId={goa} expenseId={villaId} nav={nav} />
+    : screen === 'settle' ? <SettleUpScreen engine={engine} tripId={goa} nav={nav} />
+    : screen === 'games' ? <TripScreen engine={engine} store={fileStore} tripId={goa} tab="games" nav={nav} />
     : screen === 'troubleshoot' ? <TroubleshootScreen engine={engine} nav={nav} tripId={goa} />
     : null;
 
