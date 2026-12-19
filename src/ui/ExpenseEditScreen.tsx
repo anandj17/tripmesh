@@ -27,7 +27,10 @@ export function ExpenseEditScreen(props: { engine: SyncEngine; tripId: string; e
       Object.keys(existing.split).forEach((id) => ids.add(id));
     }
     return [...ids]
-      .map((id) => ({ id, name: id === me ? `${engine.identity.name} (you)` : engine.memberName(tripId, id) }))
+      .map((id) => {
+        const plain = id === me ? engine.identity.name : engine.memberName(tripId, id);
+        return { id, plain, name: id === me ? `${plain} (you)` : plain };
+      })
       .sort((a, b) => (a.id === me ? -1 : b.id === me ? 1 : a.name.localeCompare(b.name)));
   }, [trip, existing, me, engine, tripId]);
 
@@ -199,7 +202,7 @@ export function ExpenseEditScreen(props: { engine: SyncEngine; tripId: string; e
                     style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, flex: 1 }}
                   >
                     <Checkbox checked={included.has(p.id)} />
-                    <Avatar id={p.id} name={p.name} size={32} />
+                    <Avatar id={p.id} name={p.plain} size={32} />
                     <Text style={[type.body, { flex: 1 }]} numberOfLines={1}>
                       {p.name}
                     </Text>
@@ -209,7 +212,7 @@ export function ExpenseEditScreen(props: { engine: SyncEngine; tripId: string; e
                   </Pressable>
                 ) : mode === 'percent' ? (
                   <>
-                    <Avatar id={p.id} name={p.name} size={32} />
+                    <Avatar id={p.id} name={p.plain} size={32} />
                     <View style={{ flex: 1 }}>
                       <Text style={type.body} numberOfLines={1}>
                         {p.name}
@@ -230,7 +233,7 @@ export function ExpenseEditScreen(props: { engine: SyncEngine; tripId: string; e
                   </>
                 ) : (
                   <>
-                    <Avatar id={p.id} name={p.name} size={32} />
+                    <Avatar id={p.id} name={p.plain} size={32} />
                     <Text style={[type.body, { flex: 1 }]} numberOfLines={1}>
                       {p.name}
                     </Text>
