@@ -12,7 +12,7 @@ const OUT = join(H, 'out');
 const STORE = join(H, '..');
 const CHROME = process.env.CHROME ?? 'google-chrome';
 const app = (q) => `file://${OUT}/index.html?${q}`;
-const ICONS = '../../../node_modules/@expo/vector-icons/build/vendor/react-native-vector-icons/Fonts/Ionicons.ttf';
+const ICONS = `file://${join(STORE, '..', 'node_modules/@expo/vector-icons/build/vendor/react-native-vector-icons/Fonts/Ionicons.ttf')}`;
 
 const BRAND = { from: '#0F766E', to: '#0891B2', coral: '#F26B3A', light: '#FFC9AE', ink: '#0B1F26' };
 
@@ -63,20 +63,25 @@ function phone({ left, top, width, q, appW = 390, appH = 844, rotate = 0, tablet
 // ------------------------------------------------------------------ screenshots
 
 const SHOTS = {
-  trips: ['Every trip, on<br><em>everyone’s phone</em>', 'All your group’s photos, in one place'],
+  trips: ['Android and iPhone,<br><em>one shared trip</em>', 'Photos and videos sync phone to phone'],
   trip: ['Share photos with<br><em>no internet</em>', 'Phones sync directly when you’re together'],
   invite: ['One scan and<br><em>they’re in</em>', 'Invite your group with a QR code'],
   network: ['No Wi‑Fi?<br><em>One phone hosts</em>', 'A private network, anywhere you go'],
-  info: ['See who’s<br><em>nearby and synced</em>', 'Wi‑Fi, hotspot or iPhone to iPhone'],
+  info: ['iPhone or Android,<br><em>everyone syncs</em>', 'See who’s nearby and how they’re connected'],
+  expenses: ['Split costs,<br><em>see who owes whom</em>', 'Everyone sees the same books, even offline'],
+  split: ['Split equally,<br><em>exactly or by %</em>', 'Shares always add up to the total'],
+  settle: ['Simplify debts,<br><em>fewer payments</em>', 'Settle the whole trip in a few taps'],
+  games: ['Games for<br><em>the whole group</em>', 'Mr. White, Mafia and more, all offline'],
   onboarding: ['Private by design.<br><em>No accounts.</em>', 'No cloud. Your trip stays with your group'],
 };
 
 const SETS = [
   // [folder, pixel W, pixel H, device scale, os, screens]
-  ['ios-6.3', 1206, 2622, 3, 'ios', ['trips', 'trip', 'invite', 'info', 'onboarding']],
-  ['ios-6.1', 1179, 2556, 3, 'ios', ['trips', 'trip', 'invite', 'info', 'onboarding']],
-  ['ipad-13', 2064, 2752, 2, 'ios', ['trips', 'trip', 'invite', 'info']],
-  ['play-phone', 1080, 1920, 3, 'android', ['trips', 'trip', 'invite', 'network', 'info', 'onboarding']],
+  ['ios-6.3', 1206, 2622, 3, 'ios', ['trips', 'trip', 'invite', 'info', 'expenses', 'split', 'settle', 'games', 'onboarding']],
+  ['ios-6.1', 1179, 2556, 3, 'ios', ['trips', 'trip', 'invite', 'info', 'expenses', 'split', 'settle', 'games', 'onboarding']],
+  ['ipad-13', 2064, 2752, 2, 'ios', ['trips', 'trip', 'invite', 'info', 'expenses', 'settle', 'games']],
+  // Play allows 8 phone screenshots.
+  ['play-phone', 1080, 1920, 3, 'android', ['trips', 'trip', 'invite', 'network', 'info', 'split', 'settle', 'games']],
 ];
 
 for (const [folder, pw, ph, scale, os, screens] of SETS) {
@@ -108,12 +113,19 @@ const polaroid = (src, x, y, w, rot) =>
   `<div style="position:absolute;left:${x}px;top:${y}px;width:${w}px;padding:${w * 0.05}px ${w * 0.05}px ${w * 0.17}px;background:#fff;border-radius:${w * 0.02}px;box-shadow:0 ${w * 0.05}px ${w * 0.14}px rgba(4,30,36,.35);transform:rotate(${rot}deg)">
      <img src="${OUT}/photos/${src}" style="display:block;width:100%;aspect-ratio:1;object-fit:cover"></div>`;
 
+/**
+ * "Android ⇄ iPhone" pill: the cross-platform promise. Words only, no platform logos: Apple's
+ * guideline 2.3.10 rejects other platforms' imagery in metadata, and the logos are trademarks.
+ */
+const crossBadge = (size) => `<div style="display:inline-flex;align-self:flex-start;align-items:center;gap:.4em;padding:.4em .9em;border-radius:999px;background:rgba(255,255,255,.16);border:1.5px solid rgba(255,255,255,.45);color:#fff;font-weight:700;font-size:${size}px;white-space:nowrap">
+  Android<span style="font-family:Ionicons;color:${BRAND.light}">&#xf5b0;</span>iPhone</div>`;
+
 const brand = (size) => `<div style="display:flex;align-items:center;gap:${size * 0.35}px">
   <img src="${STORE}/../assets/splash-icon.png" style="width:${size}px;height:${size}px;border-radius:${size * 0.26}px;box-shadow:0 0 0 ${size * 0.05}px rgba(255,255,255,.9)">
   <span style="color:#fff;font-weight:800;font-size:${size * 0.62}px;letter-spacing:-.02em">Trip<span style="color:${BRAND.light}">Mesh</span></span></div>`;
 
 /** Logo, headline and tagline on the left; photos and a phone on the right. Units scale with the canvas height. */
-function promo({ W, Hh, pad, textW, phoneQ = 'screen=trips&os=ios', phoneSide = true, tagline, titleU = 9, phoneU = 52, phoneVw = 0.42 }) {
+function promo({ W, Hh, pad, textW, phoneQ = 'screen=trips&os=ios', phoneSide = true, tagline, titleU = 9, phoneU = 52, phoneVw = 0.42, badgeU = 3.4 }) {
   const u = Hh / 100;
   const visualsLeft = pad + textW;
   const vw = W - visualsLeft - pad;
@@ -130,7 +142,8 @@ ${phoneSide ? phone({ left: phoneLeft, top: u * 12, width: pw, q: phoneQ, rotate
 <div style="position:absolute;left:${pad}px;top:0;bottom:0;width:${textW - pad * 0.3}px;display:flex;flex-direction:column;justify-content:center;gap:${u * 4}px">
   ${brand(u * 11)}
   <h1 style="font-size:${u * titleU}px">${tagline}</h1>
-  <p class="sub" style="font-size:${u * 3.6}px">Phone to phone. No internet, no accounts, no cloud.</p>
+  ${crossBadge(u * badgeU)}
+  <p class="sub" style="font-size:${u * 3.6}px">Photos, expenses and games, phone to phone. No internet, no accounts.</p>
 </div></body></html>`;
 }
 
